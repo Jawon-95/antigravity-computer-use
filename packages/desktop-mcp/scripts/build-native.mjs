@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
 const srcPath = path.join(pkgRoot, 'native', 'WinAgentHelper.cs');
 const binDir = path.join(pkgRoot, 'bin');
-const outPath = path.join(binDir, 'win-agent-helper.exe');
+const outPath = path.join(binDir, 'agy-desktop-helper.exe');
 
 function findFirstExisting(candidates) {
   for (const c of candidates) {

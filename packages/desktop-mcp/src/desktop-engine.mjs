@@ -22,7 +22,7 @@ export class DesktopEngine {
     });
 
     this.proc.on('exit', (code, signal) => {
-      const err = new Error(`win-agent-helper exited (code=${code}, signal=${signal})`);
+      const err = new Error(`agy-desktop-helper exited (code=${code}, signal=${signal})`);
       for (const [, entry] of this.pending) {
         clearTimeout(entry.timer);
         entry.reject(err);
@@ -33,7 +33,7 @@ export class DesktopEngine {
     });
 
     this.proc.stderr.on('data', (chunk) => {
-      process.stderr.write(`[win-agent-helper] ${chunk}`);
+      process.stderr.write(`[agy-desktop-helper] ${chunk}`);
     });
 
     this.rl = readline.createInterface({ input: this.proc.stdout });

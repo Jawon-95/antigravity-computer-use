@@ -1,4 +1,4 @@
-// Complete MCP Tool Definitions (Desktop + App-Scoped + Login-Free Browser Extension)
+// Antigravity Computer Use — Gemini-Optimized MCP Tool Definitions (Desktop + App-Scoped + Login-Free Browser)
 
 export const DESKTOP_TOOLS = [
   {
@@ -30,12 +30,13 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'left_click',
-    description: 'Left-click at [x, y] in the active screenshot coordinate frame.',
+    description: 'Left-click at [x, y] in the active screenshot coordinate frame with Fitts-Law cursor motion. Pass verifyPixels: true to guard against sudden screen popups.',
     inputSchema: {
       type: 'object',
       properties: {
         coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        modifiers: { type: 'array', items: { type: 'string' }, description: 'Optional modifier keys e.g. ["ctrl", "shift"].' }
+        modifiers: { type: 'array', items: { type: 'string' }, description: 'Optional modifier keys e.g. ["ctrl", "shift"].' },
+        verifyPixels: { type: 'boolean', description: 'Verify target pixels did not drastically change since last screenshot.' }
       },
       required: ['coordinate']
     }
@@ -314,8 +315,13 @@ export const DESKTOP_TOOLS = [
     }
   },
   {
+    name: 'app_focused_control',
+    description: 'Inspect the currently focused UI Automation control across the desktop (role, name, value, pid).',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
     name: 'app_click',
-    description: 'Click inside a target window by element_index, element_name, OR window-relative coordinate [x, y]. Optionally pass include ("tree"|"image"|"both") to return post-action state in the same call.',
+    description: 'Click inside a target window by element_index, element_name, OR window-relative coordinate [x, y]. Defaults to background-first (UIA patterns / Win32 PostMessage without stealing focus) with smart foreground fallback.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -325,14 +331,14 @@ export const DESKTOP_TOOLS = [
         coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
         button: { type: 'string', enum: ['left', 'right', 'middle'] },
         count: { type: 'number' },
-        usePattern: { type: 'boolean', description: 'Try UIA InvokePattern/TogglePattern before SendInput.' },
+        background: { type: 'boolean', description: 'Default true: try background UIA pattern/PostMessage before focusing window.' },
         include: { type: 'string', enum: ['tree', 'image', 'both'] }
       }
     }
   },
   {
     name: 'app_type',
-    description: 'Type text into a window or specific element_index/element_name (auto-locates editable input boxes when omitted; supports replace: true and UIA ValuePattern).',
+    description: 'Type text into a window or element_index/element_name (auto-locates editable input boxes when omitted; uses background UIA ValuePattern first before foreground SendInput fallback).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -342,6 +348,7 @@ export const DESKTOP_TOOLS = [
         target: { type: 'string', enum: ['focused', 'auto'] },
         text: { type: 'string' },
         replace: { type: 'boolean' },
+        background: { type: 'boolean', description: 'Default true: try background UIA ValuePattern first.' },
         include: { type: 'string', enum: ['tree', 'image', 'both'] }
       },
       required: ['text']
@@ -362,14 +369,16 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'app_scroll',
-    description: 'Scroll inside a target window at optional window-relative coordinate [x, y].',
+    description: 'Scroll inside a target window (defaults to background WM_MOUSEWHEEL without stealing focus).',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
         coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
         direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
-        amount: { type: 'number' }
+        amount: { type: 'number' },
+        background: { type: 'boolean' },
+        include: { type: 'string', enum: ['tree', 'image', 'both'] }
       },
       required: ['direction']
     }
@@ -389,12 +398,13 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'overlay_control',
-    description: 'Control the desktop orange screen-edge glow overlay and virtual cursor ("show", "hide", "enable", "disable", "status").',
+    description: 'Control the Antigravity cosmic aurora screen-edge glow, virtual cursor, and user mouse collision watch.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['show', 'hide', 'enable', 'disable', 'status'] },
-        label: { type: 'string' }
+        label: { type: 'string' },
+        collisionWatch: { type: 'boolean', description: 'Auto-pause when user manually moves the mouse.' }
       },
       required: ['action']
     }
@@ -430,7 +440,7 @@ export const DESKTOP_TOOLS = [
 export const BROWSER_TOOLS = [
   {
     name: 'list_connected_browsers',
-    description: 'List all connected login-free Open Computer Use browser extension instances (Chrome/Edge/Brave).',
+    description: 'List all connected login-free Antigravity Computer Use browser extension instances (Chrome/Edge/Brave).',
     inputSchema: { type: 'object', properties: {} }
   },
   {
@@ -444,11 +454,11 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'tabs_context_mcp',
-    description: 'Get open tabs and the orange Agent Tab Group state. Pass createIfEmpty: true to automatically create the orange Agent Tab Group + background tab.',
+    description: 'Get open tabs and the blue Antigravity Tab Group state. Pass createIfEmpty: true to automatically create the isolated Antigravity Tab Group and background tab.',
     inputSchema: {
       type: 'object',
       properties: {
-        createIfEmpty: { type: 'boolean', description: 'Create orange Agent Tab Group and background tab if empty.' },
+        createIfEmpty: { type: 'boolean', description: 'Create Antigravity Tab Group and background tab if empty.' },
         url: { type: 'string' },
         active: { type: 'boolean', description: 'Default false so user active tab is never stolen.' }
       }
@@ -502,7 +512,7 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'read_page',
-    description: 'Read a compact semantic accessibility tree with ref_N element IDs from the page.',
+    description: 'Read a compact semantic accessibility tree with ref_N element IDs from the page (supports Shadow DOM and optional allFrames for cross-origin iframes).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -511,7 +521,8 @@ export const BROWSER_TOOLS = [
         depth: { type: 'number' },
         ref_id: { type: 'string', description: 'Optional subtree root ref_N.' },
         max_chars: { type: 'number' },
-        includeBounds: { type: 'boolean' }
+        includeBounds: { type: 'boolean' },
+        allFrames: { type: 'boolean', description: 'Also read accessible trees from cross-origin iframes.' }
       }
     }
   },
@@ -537,7 +548,7 @@ export const BROWSER_TOOLS = [
       properties: {
         tabId: { type: 'number' },
         ref: { type: 'string' },
-        value: { description: 'String, number, or boolean value.' }
+        value: { type: 'string', description: 'Value to set (for checkboxes/radios pass "true" or "false").' }
       },
       required: ['ref', 'value']
     }
@@ -673,6 +684,14 @@ export const BROWSER_TOOLS = [
         action: { type: 'string', enum: ['start_recording', 'stop_recording', 'export', 'clear', 'status'] }
       },
       required: ['action']
+    }
+  },
+  {
+    name: 'read_downloads',
+    description: 'Read browser file downloads started or completed in a tab.',
+    inputSchema: {
+      type: 'object',
+      properties: { tabId: { type: 'number' } }
     }
   },
   {

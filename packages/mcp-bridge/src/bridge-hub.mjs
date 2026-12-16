@@ -185,8 +185,8 @@ export class BridgeHub {
     const entry = targetId ? this.browsers.get(targetId) : null;
     if (!entry) {
       throw new Error(
-        `No browser extension connected on ws://127.0.0.1:${this.wsPort}. ` +
-        `Load packages/browser-extension unpacked in Chrome/Edge (no login required) and ensure it shows "Connected".`
+        `No Antigravity Computer Use browser extension connected on ws://127.0.0.1:${this.wsPort}. ` +
+        `Load packages/browser-extension unpacked in Chrome/Edge (zero login required) and ensure the popup shows "Connected".`
       );
     }
 

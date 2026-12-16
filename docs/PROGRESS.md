@@ -27,8 +27,17 @@
 - 运行 `npm test`（`test-desktop-engine.mjs` + `test-e2e-bridge.mjs`），全链路 100% 通过。
 - 完善 `README.md` 接入指南，支持直接推送到任意 Git 远程仓库。
 
-### Milestone 5: Claude 体验深度对齐（桌面橙色光效/虚拟鼠标 + 浏览器后台隔离） — ✅ 已完成
-- **桌面端** (`WinAgentHelper.cs`)：新增原生 `WDA_EXCLUDEFROMCAPTURE` 分层窗口橙色边缘呼吸光效、平滑弧线虚拟鼠标、点击波纹、底部悬浮 `Stop (Esc)` 急停条与全局 `Esc` 中断；新增 `overlay_control`、`app_menu`、`element_name` 寻址、`include: "tree"|"image"|"both"` 动作后同返状态、`app_type` 自动定位输入框。
-- **浏览器端** (`background.js` / `visual-indicator.js`)：修复后台标签隔离（默认 `active: false` + `autoDiscardable: false` + 始终路由到橙色 `Agent` 分组标签，绝不抢占用户当前标签页）、`tabs_context_mcp(createIfEmpty: true)`、后台截图 `fromSurface: true` + Compositor 唤醒防卡死、子标签自动归入橙色分组、二次贝塞尔平滑虚拟鼠标、新增 `file_upload` / `upload_image` / `gif_creator`。
-- **统一工具总数**：58 个（Desktop + App-Scoped + Browser），通过 `npm test` 与 `scripts/test-live-desktop-ux.mjs` 全量验证。
-- 撰写详细对照与差异评估报告：[`docs/research/02-claude-parity-and-tradeoffs.md`](./research/02-claude-parity-and-tradeoffs.md)。
+### Milestone 5: 体验深度对齐 — ✅ 已完成 (`5e01cf3`)
+- 完成桌面端分层光效/虚拟鼠标/背景应用输入和浏览器后台分组隔离基础版。
+
+### Milestone 6: 全面逆向补齐、`antigravity-computer-use` 品牌重构与 Antigravity 深度接入 — ✅ 已完成
+- **全面补齐逆向发现机制**：
+  - 桌面端与浏览器端均实现 **Fitts 定律五次平滑虚拟鼠标**（自然弧线 + 微过冲 + 速度倾斜）；
+  - 桌面端补齐 `CollisionWatch`（用户移动鼠标自动让权）、`verifyPixels`（点击前像素变化防误点）、后台优先 `app_click`/`app_type`/`app_scroll`（UIA Pattern / Win32 `PostMessage`）与 `app_focused_control`；
+  - 浏览器端补齐 `read_page(allFrames: true)` 跨帧读取、`read_downloads` 下载追踪，并修复实测发现的 `<label>` 抢占 `find` 排序问题（`form_input` 自动穿透 `label.control`）。
+- **Antigravity 极光主题色 & 零残留重塑**：
+  - 桌面端与浏览器端统一切换为 Antigravity 宇宙靛蓝-青紫极光主题（`#6366F1` → `#8B5CF6` → `#38BDF8`），浏览器分组升级为蓝色 `Antigravity`（运行中 `✦ Antigravity`），重新生成极光图标；
+  - `packages/` 全量扫描确认 **0 处** `claude` / 旧品牌残留；60 个工具全部通过 Gemini 严格 JSON Schema 校验。
+- **直接接入当前 Antigravity 并完成真实端到端实测**：
+  - 写入全局 MCP 配置 `C:\Users\Jawon\.gemini\config\mcp_config.json` 与全局 Skill `C:\Users\Jawon\.gemini\config\skills\antigravity-computer-use\SKILL.md`；
+  - 跑通桌面真实记事本自动化（`test-live-desktop-ux.mjs`）、MCP 协议与 60 工具校验（`test-e2e-bridge.mjs`）以及 **真实 Microsoft Edge 159 免登录加载扩展 + 蓝色 `Antigravity` 分组真后台并发测试**（`test-real-edge-extension.mjs`，6 步后台批处理 654ms）。

@@ -1,5 +1,5 @@
-// Lightweight Universal SDK for calling Open Computer Use from any Node.js / JS / TS agent platform
-export class OpenComputerUseClient {
+// Lightweight client for calling Antigravity Computer Use over local HTTP
+export class AntigravityComputerUseClient {
   constructor({ baseUrl = 'http://127.0.0.1:18793' } = {}) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
   }

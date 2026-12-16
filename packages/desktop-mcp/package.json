@@ -1,8 +1,8 @@
 {
-  "name": "@open-computer-use/desktop-mcp",
-  "version": "0.1.0",
+  "name": "@antigravity-computer-use/desktop",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Standalone high-speed Windows native Desktop Computer Use engine (Win32 + UIAutomation)",
+  "description": "High-speed Windows native Desktop Computer Use engine for Antigravity (Win32 + UIAutomation + Aurora Overlay)",
   "main": "./src/desktop-engine.mjs",
   "scripts": {
     "build": "node ./scripts/build-native.mjs --force"

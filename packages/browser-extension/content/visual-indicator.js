@@ -1,9 +1,9 @@
 (() => {
-  if (window.__ocuVisualIndicator) return;
+  if (window.__agyVisualIndicator) return;
 
   let host = null;
   let shadow = null;
-  let borderEl = null;
+  let rootEl = null;
   let cursorEl = null;
   let arrowEl = null;
   let labelEl = null;
@@ -14,43 +14,59 @@
   let curY = -100;
   let animFrame = null;
 
+  // Fitts's Law + Quintic Smootherstep + Arc + Micro-Overshoot + Velocity Lean
+  const MOTION = {
+    baseMs: 80,
+    perBitMs: 70,
+    targetPx: 24,
+    minMs: 130,
+    maxMs: 360,
+    arc: 0.095,
+    arcMaxPx: 28,
+    overshoot: 0.028,
+    overshootMaxPx: 4,
+    leanDeg: 9,
+  };
+
+  const smootherstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (10 - 15 * t + 6 * t * t));
+
   function ensureMounted() {
     if (host && host.isConnected) return;
     host = document.createElement('div');
-    host.id = 'ocu-visual-overlay-host';
+    host.id = 'agy-visual-overlay-host';
     host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;display:none;';
     shadow = host.attachShadow({ mode: 'open' });
 
     shadow.innerHTML = `
       <style>
         :host { all: initial; }
-        .ocu-root[data-captured="1"] {
+        .agy-root[data-captured="1"] {
           opacity: 0 !important;
           visibility: hidden !important;
           transition: none !important;
         }
-        .ocu-border {
+        .agy-border {
           position: fixed;
           inset: 0;
           pointer-events: none;
           box-sizing: border-box;
-          border: 3px solid rgba(217, 119, 87, 0.88);
+          border: 3px solid rgba(99, 102, 241, 0.90);
           box-shadow:
-            inset 0 0 22px rgba(217, 119, 87, 0.72),
-            inset 0 0 44px rgba(217, 119, 87, 0.34);
-          animation: ocuGlowPulse 2.4s ease-in-out infinite;
+            inset 0 0 22px rgba(99, 102, 241, 0.72),
+            inset 0 0 46px rgba(56, 189, 248, 0.36);
+          animation: agyAuroraPulse 2.8s ease-in-out infinite;
         }
-        @keyframes ocuGlowPulse {
+        @keyframes agyAuroraPulse {
           0%, 100% {
-            border-color: rgba(217, 119, 87, 0.85);
-            box-shadow: inset 0 0 20px rgba(217, 119, 87, 0.65), inset 0 0 42px rgba(217, 119, 87, 0.28);
+            border-color: rgba(99, 102, 241, 0.90);
+            box-shadow: inset 0 0 22px rgba(99, 102, 241, 0.70), inset 0 0 44px rgba(56, 189, 248, 0.34);
           }
           50% {
-            border-color: rgba(245, 158, 11, 0.95);
-            box-shadow: inset 0 0 28px rgba(245, 158, 11, 0.78), inset 0 0 54px rgba(217, 119, 87, 0.40);
+            border-color: rgba(56, 189, 248, 0.95);
+            box-shadow: inset 0 0 28px rgba(56, 189, 248, 0.76), inset 0 0 56px rgba(139, 92, 246, 0.44);
           }
         }
-        .ocu-cursor {
+        .agy-cursor {
           position: fixed;
           left: 0;
           top: 0;
@@ -60,47 +76,47 @@
           pointer-events: none;
           will-change: transform;
         }
-        .ocu-arrow {
+        .agy-arrow {
           width: 24px;
           height: 24px;
           transform-origin: 4px 2px;
           transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
-          filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42));
+          filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.48));
         }
-        .ocu-arrow.clicking {
+        .agy-arrow.clicking {
           transform: scale(0.82);
         }
-        .ocu-label {
+        .agy-label {
           position: absolute;
           left: 20px;
           top: 18px;
-          background: rgba(18, 18, 22, 0.92);
-          color: #fff;
+          background: rgba(15, 18, 32, 0.92);
+          color: #f8fafc;
           font: 600 11px/1.3 system-ui, -apple-system, sans-serif;
           padding: 3px 9px;
           border-radius: 999px;
           white-space: nowrap;
-          box-shadow: 0 2px 10px rgba(0,0,0,0.32);
-          border: 1px solid rgba(217, 119, 87, 0.45);
+          box-shadow: 0 3px 12px rgba(15, 23, 42, 0.42);
+          border: 1px solid rgba(56, 189, 248, 0.55);
           display: none;
         }
-        .ocu-ripple {
+        .agy-ripple {
           position: fixed;
           width: 34px;
           height: 34px;
           margin-left: -17px;
           margin-top: -17px;
           border-radius: 50%;
-          border: 2.5px solid #d97757;
-          background: rgba(217, 119, 87, 0.24);
+          border: 2.5px solid #38bdf8;
+          background: rgba(99, 102, 241, 0.25);
           pointer-events: none;
-          animation: ocuRipple 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+          animation: agyRipple 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
-        @keyframes ocuRipple {
+        @keyframes agyRipple {
           0% { transform: scale(0.3); opacity: 0.98; }
-          100% { transform: scale(1.85); opacity: 0; }
+          100% { transform: scale(1.9); opacity: 0; }
         }
-        .ocu-stop-bar {
+        .agy-stop-bar {
           position: fixed;
           bottom: 16px;
           left: 50%;
@@ -108,61 +124,68 @@
           display: flex;
           align-items: center;
           gap: 10px;
-          background: rgba(18, 18, 22, 0.92);
-          backdrop-filter: blur(8px);
+          background: rgba(15, 18, 32, 0.92);
+          backdrop-filter: blur(10px);
           color: #f8fafc;
           padding: 6px 8px 6px 14px;
           border-radius: 999px;
           font: 500 12px/1 system-ui, -apple-system, sans-serif;
-          box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38);
-          border: 1px solid rgba(217, 119, 87, 0.35);
+          box-shadow: 0 8px 28px rgba(15, 23, 42, 0.48);
+          border: 1px solid rgba(99, 102, 241, 0.48);
           pointer-events: auto;
         }
-        .ocu-dot {
+        .agy-dot {
           width: 8px;
           height: 8px;
           border-radius: 50%;
-          background: #d97757;
-          animation: ocuBlink 1.2s ease-in-out infinite;
+          background: linear-gradient(135deg, #6366f1, #38bdf8);
+          box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+          animation: agyBlink 1.3s ease-in-out infinite;
         }
-        @keyframes ocuBlink {
+        @keyframes agyBlink {
           0%, 100% { opacity: 1; }
-          50% { opacity: 0.35; }
+          50% { opacity: 0.4; }
         }
-        .ocu-stop-btn {
+        .agy-stop-btn {
           border: none;
-          background: #ef4444;
+          background: linear-gradient(135deg, #6366f1, #8b5cf6);
           color: #fff;
           font: 600 11px/1 system-ui, -apple-system, sans-serif;
           padding: 6px 12px;
           border-radius: 999px;
           cursor: pointer;
         }
-        .ocu-stop-btn:hover { background: #dc2626; }
+        .agy-stop-btn:hover { filter: brightness(1.12); }
       </style>
-      <div class="ocu-root">
-        <div class="ocu-border"></div>
-        <div class="ocu-cursor">
-          <svg class="ocu-arrow" viewBox="0 0 24 24" fill="none">
-            <path d="M4 2L20 11.5L12.5 13.5L9.5 21L4 2Z" fill="#D97757" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+      <div class="agy-root">
+        <div class="agy-border"></div>
+        <div class="agy-cursor">
+          <svg class="agy-arrow" viewBox="0 0 24 24" fill="none">
+            <defs>
+              <linearGradient id="agyCurGrad" x1="4" y1="2" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#6366F1"/>
+                <stop offset="100%" stop-color="#38BDF8"/>
+              </linearGradient>
+            </defs>
+            <path d="M4 2L20 11.5L12.5 13.5L9.5 21L4 2Z" fill="url(#agyCurGrad)" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
           </svg>
-          <div class="ocu-label"></div>
+          <div class="agy-label"></div>
         </div>
-        <div class="ocu-stop-bar">
-          <span class="ocu-dot"></span>
-          <span class="ocu-status">Agent active</span>
-          <button class="ocu-stop-btn" type="button">Stop</button>
+        <div class="agy-stop-bar">
+          <span class="agy-dot"></span>
+          <span class="agy-status">Antigravity active</span>
+          <button class="agy-stop-btn" type="button">Stop</button>
         </div>
       </div>
     `;
 
-    borderEl = shadow.querySelector('.ocu-root');
-    cursorEl = shadow.querySelector('.ocu-cursor');
-    arrowEl = shadow.querySelector('.ocu-arrow');
-    labelEl = shadow.querySelector('.ocu-label');
-    statusTextEl = shadow.querySelector('.ocu-status');
+    rootEl = shadow.querySelector('.agy-root');
+    cursorEl = shadow.querySelector('.agy-cursor');
+    arrowEl = shadow.querySelector('.agy-arrow');
+    labelEl = shadow.querySelector('.agy-label');
+    statusTextEl = shadow.querySelector('.agy-status');
 
-    shadow.querySelector('.ocu-stop-btn').addEventListener('click', () => {
+    shadow.querySelector('.agy-stop-btn').addEventListener('click', () => {
       try { chrome.runtime.sendMessage({ type: 'EMERGENCY_STOP' }); } catch {}
       hide();
     });
@@ -170,7 +193,7 @@
     (document.documentElement || document.body).appendChild(host);
   }
 
-  function show(statusText = 'Agent active') {
+  function show(statusText = 'Antigravity active') {
     active = true;
     if (!enabled) return;
     ensureMounted();
@@ -184,19 +207,19 @@
   }
 
   function setTempHidden(hidden) {
-    if (!host || !borderEl) return;
+    if (!host || !rootEl) return;
     if (hidden) {
-      borderEl.setAttribute('data-captured', '1');
+      rootEl.setAttribute('data-captured', '1');
       host.style.display = 'none';
     } else {
-      borderEl.removeAttribute('data-captured');
+      rootEl.removeAttribute('data-captured');
       if (active && enabled) host.style.display = 'block';
     }
   }
 
-  function moveCursor(targetX, targetY, label = '', durationMs = 150, click = false) {
+  function moveCursor(targetX, targetY, label = '', durationMs = -1, click = false) {
     if (!enabled) return;
-    show(label || 'Agent active');
+    show(label || 'Antigravity active');
     if (labelEl) {
       if (label) {
         labelEl.textContent = label;
@@ -208,8 +231,8 @@
 
     if (animFrame) cancelAnimationFrame(animFrame);
 
-    // When tab is in background (document.hidden), snap immediately without stalling on throttled rAF!
-    if (document.hidden || durationMs <= 0) {
+    // Background tab fast path: zero rAF throttling!
+    if (document.hidden || durationMs === 0) {
       curX = targetX;
       curY = targetY;
       if (cursorEl) cursorEl.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
@@ -221,23 +244,34 @@
     const startY = curY < 0 ? targetY : curY;
     const dx = targetX - startX;
     const dy = targetY - startY;
-    const dist = Math.hypot(dx, dy);
-    // Natural quadratic Bezier control point with subtle arc + directional lean
-    const ctrlX = (startX + targetX) / 2 - dy * 0.08;
-    const ctrlY = (startY + targetY) / 2 + dx * 0.08;
-    const leanDeg = Math.max(-14, Math.min(14, dx * 0.04));
-    const effectiveMs = dist < 8 ? 30 : Math.min(260, Math.max(85, durationMs));
+    const dist = Math.max(1e-6, Math.hypot(dx, dy));
+
+    const fittsMs = Math.max(
+      MOTION.minMs,
+      Math.min(MOTION.maxMs, MOTION.baseMs + MOTION.perBitMs * Math.log2(dist / MOTION.targetPx + 1))
+    );
+    const effectiveMs = dist < 8 ? 35 : (durationMs > 0 ? durationMs : fittsMs);
+    const arcAmp = Math.min(MOTION.arcMaxPx, dist * MOTION.arc);
+    const overshootAmp = Math.min(MOTION.overshootMaxPx, dist * MOTION.overshoot);
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const perpX = -uy;
+    const perpY = ux;
+    const leanMax = Math.max(-MOTION.leanDeg, Math.min(MOTION.leanDeg, dx * 0.03));
     const t0 = performance.now();
 
     function step(now) {
       const p = Math.min(1, (now - t0) / effectiveMs);
-      const ease = 1 - Math.pow(1 - p, 3);
-      const inv = 1 - ease;
-      curX = inv * inv * startX + 2 * inv * ease * ctrlX + ease * ease * targetX;
-      curY = inv * inv * startY + 2 * inv * ease * ctrlY + ease * ease * targetY;
+      const s = smootherstep(p);
+      const arc = Math.sin(p * Math.PI) * arcAmp;
+      const over = p > 0.65 && p < 1 ? Math.sin(((p - 0.65) / 0.35) * Math.PI) * overshootAmp : 0;
+
+      curX = p >= 1 ? targetX : startX + dx * s + perpX * arc + ux * over;
+      curY = p >= 1 ? targetY : startY + dy * s + perpY * arc + uy * over;
+
       if (cursorEl) {
-        const curLean = leanDeg * Math.sin(p * Math.PI);
-        cursorEl.style.transform = `translate3d(${curX}px, ${curY}px, 0) rotate(${curLean.toFixed(1)}deg)`;
+        const lean = leanMax * Math.sin(p * Math.PI);
+        cursorEl.style.transform = `translate3d(${curX.toFixed(2)}px, ${curY.toFixed(2)}px, 0) rotate(${lean.toFixed(1)}deg)`;
       }
       if (p < 1) {
         animFrame = requestAnimationFrame(step);
@@ -256,7 +290,7 @@
       setTimeout(() => arrowEl && arrowEl.classList.remove('clicking'), 130);
     }
     const r = document.createElement('div');
-    r.className = 'ocu-ripple';
+    r.className = 'agy-ripple';
     r.style.left = `${x}px`;
     r.style.top = `${y}px`;
     shadow.appendChild(r);
@@ -266,29 +300,29 @@
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg !== 'object') return;
     switch (msg.type) {
-      case 'OCU_SHOW_INDICATOR':
+      case 'AGY_SHOW_INDICATOR':
         enabled = msg.enabled !== false;
-        show(msg.status || 'Agent active');
+        show(msg.status || 'Antigravity active');
         sendResponse({ ok: true, hidden: document.hidden });
         break;
-      case 'OCU_HIDE_INDICATOR':
+      case 'AGY_HIDE_INDICATOR':
         hide();
         sendResponse({ ok: true });
         break;
-      case 'OCU_HIDE_FOR_SCREENSHOT':
+      case 'AGY_HIDE_FOR_SCREENSHOT':
         setTempHidden(true);
         sendResponse({ ok: true, hidden: document.hidden });
         break;
-      case 'OCU_SHOW_AFTER_SCREENSHOT':
+      case 'AGY_SHOW_AFTER_SCREENSHOT':
         setTempHidden(false);
         sendResponse({ ok: true });
         break;
-      case 'OCU_MOVE_CURSOR':
+      case 'AGY_MOVE_CURSOR':
         enabled = msg.enabled !== false;
-        moveCursor(msg.x, msg.y, msg.label || '', msg.durationMs ?? 140, !!msg.click);
+        moveCursor(msg.x, msg.y, msg.label || '', msg.durationMs ?? -1, !!msg.click);
         sendResponse({ ok: true, hidden: document.hidden });
         break;
-      case 'OCU_SET_ENABLED':
+      case 'AGY_SET_ENABLED':
         enabled = !!msg.enabled;
         if (!enabled && host) host.style.display = 'none';
         else if (enabled && active && host) host.style.display = 'block';
@@ -297,5 +331,5 @@
     }
   });
 
-  window.__ocuVisualIndicator = { show, hide, moveCursor, triggerClickVisual };
+  window.__agyVisualIndicator = { show, hide, moveCursor, triggerClickVisual };
 })();

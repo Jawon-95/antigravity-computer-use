@@ -1,12 +1,12 @@
 (() => {
-  if (window.__ocuBridge) return;
+  if (window.__agyBridge) return;
 
   const elementMap = new Map(); // ref -> WeakRef<Element>
   const reverseMap = new WeakMap(); // Element -> ref
   let refCounter = 0;
 
   const INTERACTIVE_TAGS = new Set([
-    'a', 'button', 'input', 'textarea', 'select', 'option', 'summary', 'details', 'label'
+    'a', 'button', 'input', 'textarea', 'select', 'option', 'summary', 'details'
   ]);
 
   const INTERACTIVE_ROLES = new Set([
@@ -263,7 +263,7 @@
       if (!(el instanceof Element)) return;
       const tag = el.tagName.toLowerCase();
       if (IGNORED_TAGS.has(tag)) return;
-      if (el.id === 'ocu-visual-overlay-host') return;
+      if (el.id === 'agy-visual-overlay-host') return;
       if (el.getAttribute('aria-hidden') === 'true') return;
       if (!isVisible(el)) return;
 
@@ -350,7 +350,7 @@
         const el = stack.pop();
         if (!(el instanceof Element)) continue;
         const tag = el.tagName.toLowerCase();
-        if (IGNORED_TAGS.has(tag) || el.id === 'ocu-visual-overlay-host') continue;
+        if (IGNORED_TAGS.has(tag) || el.id === 'agy-visual-overlay-host') continue;
         if (!isVisible(el)) continue;
 
         const role = getImplicitRole(el);
@@ -454,8 +454,11 @@
   }
 
   function setFormInput(ref, value) {
-    const el = resolveRef(ref);
+    let el = resolveRef(ref);
     if (!el) return { error: `Element '${ref}' not found or detached.` };
+    if (el.tagName.toLowerCase() === 'label' && el.control) {
+      el = el.control;
+    }
 
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     el.focus();
@@ -529,7 +532,7 @@
     };
   }
 
-  window.__ocuBridge = {
+  window.__agyBridge = {
     generateTree,
     findElements,
     getElementCenter,

@@ -1,36 +1,71 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { DesktopEngine } from '../packages/desktop-mcp/src/desktop-engine.mjs';
 
 const engine = new DesktopEngine();
 await engine.start();
 
+let notepadProc = null;
 try {
-  // 1. Verify overlay_control + WDA_EXCLUDEFROMCAPTURE screenshot latency
+  // 1. Aurora screen glow + screenshot + Fitts cursor
   const t0 = Date.now();
-  await engine.call('overlay_control', { action: 'show', label: 'Live UX Test' });
+  await engine.call('overlay_control', { action: 'show', label: 'Antigravity Aurora Test', collisionWatch: false });
   const shot = await engine.call('screenshot', { maxWidth: 1280, format: 'jpeg', quality: 85 });
-  const shotMs = Date.now() - t0;
   assert.ok(shot.imageBase64.length > 5000);
-  console.log(`[${shotMs}ms] Screen orange glow + screenshot OK (${shot.imageWidth}x${shot.imageHeight})`);
+  console.log(`[${Date.now() - t0}ms] Aurora glow + full-screen screenshot OK (${shot.imageWidth}x${shot.imageHeight})`);
 
-  // 2. Verify smooth virtual cursor move
   const tMove = Date.now();
-  await engine.call('mouse_move', { coordinate: [640, 270], durationMs: 110 });
-  console.log(`[${Date.now() - tMove}ms] Smooth virtual cursor move OK`);
+  const mv = await engine.call('mouse_move', { coordinate: [640, 270] });
+  assert.equal(mv.moved, true);
+  console.log(`[${Date.now() - tMove}ms] Fitts-Law smooth virtual cursor move OK`);
 
-  // 3. Verify app_screenshot(include: 'both') returns both image and UIA elements in ONE call
-  const wins = await engine.call('app_list_windows');
-  const target = wins.windows.find((w) => !w.isMinimized);
-  assert.ok(target, 'Need at least one visible window');
+  // 2. Real Desktop App Automation: Launch Notepad -> app_screenshot(both) -> app_type (CJK + ASCII) -> app_scroll(bg) -> clipboard roundtrip
+  notepadProc = spawn('notepad.exe', [], { detached: false });
+  let npWin = null;
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 150));
+    const list = await engine.call('app_list_windows', { query: 'Notepad' });
+    npWin = list.windows.find((w) => /notepad/i.test(w.processName) || /记事本|Notepad/i.test(w.title));
+    if (!npWin) {
+      const listCn = await engine.call('app_list_windows', { query: '记事本' });
+      npWin = listCn.windows[0];
+    }
+    if (npWin) break;
+  }
+  assert.ok(npWin, 'Notepad window should appear');
+  console.log(`  Launched Notepad hwnd=${npWin.hwnd} "${npWin.title}"`);
+
   const tApp = Date.now();
-  const appBoth = await engine.call('app_screenshot', { hwnd: target.hwnd, include: 'both' });
-  assert.ok(appBoth.imageBase64.length > 1000);
-  assert.ok(Array.isArray(appBoth.elements));
-  console.log(`[${Date.now() - tApp}ms] app_screenshot(include='both') on [${target.processName}] returned image + ${appBoth.elementCount} UIA elements`);
+  const appBoth = await engine.call('app_screenshot', { hwnd: npWin.hwnd, include: 'both' });
+  assert.ok(appBoth.imageBase64.length > 500);
+  console.log(`[${Date.now() - tApp}ms] app_screenshot(include='both') OK (${appBoth.elementCount} UIA elements)`);
 
-  // Cleanly hide overlay after test
-  await engine.call('overlay_control', { action: 'hide' });
-  console.log('Live Desktop UX test PASSED!');
+  const tType = Date.now();
+  const typed = await engine.call('app_type', {
+    hwnd: npWin.hwnd,
+    text: 'Antigravity Computer Use 实测成功 🚀',
+    replace: true,
+    include: 'tree',
+  });
+  assert.ok(typed.typed > 0);
+  console.log(`[${Date.now() - tType}ms] app_type (auto-located input, CJK+Emoji) OK method=${typed.method || 'SendInput'}`);
+
+  const bgScroll = await engine.call('app_scroll', { hwnd: npWin.hwnd, direction: 'down', amount: 2, background: true });
+  assert.equal(bgScroll.scrolled, true);
+  assert.equal(bgScroll.background, true);
+  console.log('  app_scroll (background PostMessage) OK');
+
+  await engine.call('write_clipboard', { text: 'antigravity-cu-clip-ok' });
+  const clip = await engine.call('read_clipboard');
+  assert.equal(clip.text, 'antigravity-cu-clip-ok');
+  console.log('  clipboard read/write round-trip OK');
+
+  // Re-enable collision watch and hide overlay cleanly
+  await engine.call('overlay_control', { action: 'hide', collisionWatch: true });
+  console.log('LIVE DESKTOP AUTOMATION TEST PASSED!');
 } finally {
+  if (notepadProc && !notepadProc.killed) {
+    try { notepadProc.kill(); } catch {}
+  }
   await engine.stop();
 }

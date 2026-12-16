@@ -13,66 +13,39 @@ using System.Web.Script.Serialization;
 using System.Windows.Automation;
 using System.Windows.Forms;
 
-namespace OpenComputerUse
+namespace AntigravityComputerUse
 {
     internal static class NativeMethods
     {
         public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
         public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
-        [DllImport("user32.dll")]
-        public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-
-        [DllImport("user32.dll")]
-        public static extern bool SetProcessDPIAware();
-
-        [DllImport("user32.dll")]
-        public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
-
-        [DllImport("user32.dll")]
-        public static extern short GetAsyncKeyState(int vKey);
-
-        [DllImport("user32.dll")]
-        public static extern int GetSystemMetrics(int nIndex);
+        [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+        [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+        [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
 
         public const int SM_XVIRTUALSCREEN = 76;
         public const int SM_YVIRTUALSCREEN = 77;
         public const int SM_CXVIRTUALSCREEN = 78;
         public const int SM_CYVIRTUALSCREEN = 79;
 
-        [DllImport("user32.dll")]
-        public static extern bool GetCursorPos(out POINT lpPoint);
+        [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
+        [DllImport("user32.dll")] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+        [DllImport("user32.dll")] public static extern short VkKeyScanEx(char ch, IntPtr dwhkl);
+        [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint idThread);
+        [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
-        [DllImport("user32.dll")]
-        public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
-
-        [DllImport("user32.dll")]
-        public static extern short VkKeyScanEx(char ch, IntPtr dwhkl);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr GetKeyboardLayout(uint idThread);
-
-        [DllImport("user32.dll")]
-        public static extern uint MapVirtualKey(uint uCode, uint uMapType);
-
-        [DllImport("user32.dll")]
-        public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
-        [DllImport("user32.dll")]
-        public static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-        [DllImport("user32.dll")]
-        public static extern bool IsIconic(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll")]
-        public static extern bool SetForegroundWindow(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         public const int SW_HIDE = 0;
         public const int SW_SHOWNOACTIVATE = 4;
         public const int SW_SHOW = 5;
@@ -84,60 +57,41 @@ namespace OpenComputerUse
         public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_SHOWWINDOW = 0x0040;
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+        [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr hWnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+        [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+        [DllImport("user32.dll")] public static extern IntPtr ChildWindowFromPointEx(IntPtr hwndParent, POINT pt, uint uFlags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+        [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
 
-        [DllImport("user32.dll")]
-        public static extern int GetWindowTextLength(IntPtr hWnd);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
-
-        [DllImport("user32.dll")]
-        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-
-        [DllImport("user32.dll")]
-        public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-
-        [DllImport("user32.dll")]
-        public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
         public const uint PW_RENDERFULLCONTENT = 0x00000002;
+        public const uint CWP_SKIPINVISIBLE = 0x0001;
+        public const uint CWP_SKIPDISABLED = 0x0002;
+        public const uint WM_LBUTTONDOWN = 0x0201;
+        public const uint WM_LBUTTONUP = 0x0202;
+        public const uint WM_RBUTTONDOWN = 0x0204;
+        public const uint WM_RBUTTONUP = 0x0205;
+        public const uint WM_MOUSEWHEEL = 0x020A;
+        public const uint WM_MOUSEHWHEEL = 0x020E;
+        public const uint WM_CHAR = 0x0102;
 
-        [DllImport("user32.dll")]
-        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
-
-        [DllImport("kernel32.dll")]
-        public static extern uint GetCurrentThreadId();
-
-        [DllImport("dwmapi.dll")]
-        public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
-
-        [DllImport("dwmapi.dll")]
-        public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
-
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
         public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
         public const int DWMWA_CLOAKED = 14;
 
-        [DllImport("gdi32.dll")]
-        public static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, int rop);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr GetDC(IntPtr hWnd);
-
-        [DllImport("user32.dll")]
-        public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-        [DllImport("gdi32.dll")]
-        public static extern IntPtr CreateCompatibleDC(IntPtr hDC);
-
-        [DllImport("gdi32.dll")]
-        public static extern bool DeleteDC(IntPtr hdc);
-
-        [DllImport("gdi32.dll")]
-        public static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
-
-        [DllImport("gdi32.dll")]
-        public static extern bool DeleteObject(IntPtr hObject);
+        [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, int rop);
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+        [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+        [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool UpdateLayeredWindow(
@@ -176,11 +130,8 @@ namespace OpenComputerUse
         public const uint KEYEVENTF_KEYUP = 0x0002;
         public const uint KEYEVENTF_UNICODE = 0x0004;
 
-        [StructLayout(LayoutKind.Sequential)]
-        public struct POINT { public int X; public int Y; }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct SIZE { public int cx; public int cy; }
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+        [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx; public int cy; }
 
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
         public struct BLENDFUNCTION
@@ -194,20 +145,12 @@ namespace OpenComputerUse
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
         {
-            public int Left;
-            public int Top;
-            public int Right;
-            public int Bottom;
+            public int Left; public int Top; public int Right; public int Bottom;
             public int Width { get { return Right - Left; } }
             public int Height { get { return Bottom - Top; } }
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        public struct INPUT
-        {
-            public uint type;
-            public InputUnion u;
-        }
+        [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
 
         [StructLayout(LayoutKind.Explicit)]
         public struct InputUnion
@@ -220,34 +163,20 @@ namespace OpenComputerUse
         [StructLayout(LayoutKind.Sequential)]
         public struct MOUSEINPUT
         {
-            public int dx;
-            public int dy;
-            public uint mouseData;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
+            public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo;
         }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct KEYBDINPUT
         {
-            public ushort wVk;
-            public ushort wScan;
-            public uint dwFlags;
-            public uint time;
-            public IntPtr dwExtraInfo;
+            public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        public struct HARDWAREINPUT
-        {
-            public uint uMsg;
-            public ushort wParamL;
-            public ushort wParamH;
-        }
+        public struct HARDWAREINPUT { public uint uMsg; public ushort wParamL; public ushort wParamH; }
     }
 
-    // ----------------- Claude-Style Desktop Orange Glow + Virtual Cursor + Floating Stop Bar -----------------
+    // ----------------- Antigravity Cosmic Aurora Overlay (Indigo #6366F1 -> Violet #8B5CF6 -> Cyan #38BDF8) -----------------
 
     internal sealed class LayeredOverlayForm : Form
     {
@@ -340,28 +269,28 @@ namespace OpenComputerUse
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            BackColor = Color.FromArgb(24, 24, 28);
-            Size = new Size(256, 36);
+            BackColor = Color.FromArgb(15, 18, 32); // Deep cosmic navy
+            Size = new Size(276, 36);
 
-            var dot = new Panel { Size = new Size(10, 10), Location = new Point(12, 13), BackColor = Color.FromArgb(217, 119, 87) };
+            var dot = new Panel { Size = new Size(10, 10), Location = new Point(12, 13), BackColor = Color.FromArgb(56, 189, 248) }; // Luminous Cyan #38BDF8
             _lbl = new Label
             {
-                Text = "Agent active",
-                ForeColor = Color.FromArgb(241, 245, 249),
+                Text = "Antigravity active",
+                ForeColor = Color.FromArgb(226, 232, 240),
                 Font = new Font("Segoe UI", 9f, FontStyle.Regular),
                 AutoSize = false,
-                Size = new Size(146, 20),
+                Size = new Size(164, 20),
                 Location = new Point(28, 8)
             };
             var btn = new Button
             {
                 Text = "Stop (Esc)",
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(239, 68, 68),
+                BackColor = Color.FromArgb(99, 102, 241), // Electric Indigo #6366F1
                 ForeColor = Color.White,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Size = new Size(72, 24),
-                Location = new Point(176, 6),
+                Size = new Size(74, 24),
+                Location = new Point(194, 6),
                 Cursor = Cursors.Hand
             };
             btn.FlatAppearance.BorderSize = 0;
@@ -391,7 +320,7 @@ namespace OpenComputerUse
         public void SetStatus(string text)
         {
             if (IsDisposed) return;
-            _lbl.Text = string.IsNullOrEmpty(text) ? "Agent active" : (text.Length > 20 ? text.Substring(0, 20) + "..." : text);
+            _lbl.Text = string.IsNullOrEmpty(text) ? "Antigravity active" : (text.Length > 22 ? text.Substring(0, 22) + "..." : text);
         }
     }
 
@@ -407,6 +336,7 @@ namespace OpenComputerUse
         private static Rectangle _bounds = new Rectangle(0, 0, 1280, 720);
         private static int _cursorX = -200;
         private static int _cursorY = -200;
+        private static float _cursorLean = 0f;
         private static bool _showCursor = false;
         private static string _label = "";
         private static int _rippleX = 0;
@@ -444,13 +374,12 @@ namespace OpenComputerUse
                         _emergencyStopped = true;
                         Hide();
                     });
-                    // Force handle creation so WDA_EXCLUDEFROMCAPTURE is applied immediately
                     var h1 = _glowForm.Handle;
                     var h2 = _stopForm.Handle;
                     NativeMethods.ShowWindow(h1, NativeMethods.SW_HIDE);
                     NativeMethods.ShowWindow(h2, NativeMethods.SW_HIDE);
 
-                    _timer = new System.Windows.Forms.Timer { Interval = 33 }; // ~30 FPS smooth pulse & ripple
+                    _timer = new System.Windows.Forms.Timer { Interval = 33 };
                     _timer.Tick += (s, e) => OnTick();
                     _timer.Start();
                     ready.Set();
@@ -477,7 +406,7 @@ namespace OpenComputerUse
             }
         }
 
-        public static void UpdateCursor(Rectangle bounds, int physX, int physY, string label, bool triggerRipple)
+        public static void UpdateCursor(Rectangle bounds, int physX, int physY, float leanDeg, string label, bool triggerRipple)
         {
             if (!_enabled) return;
             EnsureStarted();
@@ -488,6 +417,7 @@ namespace OpenComputerUse
                 _showCursor = true;
                 _cursorX = physX;
                 _cursorY = physY;
+                _cursorLean = leanDeg;
                 if (!string.IsNullOrEmpty(label)) _label = label;
                 if (triggerRipple)
                 {
@@ -501,25 +431,23 @@ namespace OpenComputerUse
 
         public static void Hide()
         {
-            lock (LockObj)
-            {
-                _visible = false;
-                _showCursor = false;
-            }
+            lock (LockObj) { _visible = false; _showCursor = false; }
+        }
+
+        private static Color LerpColor(Color a, Color b, double t, int alpha)
+        {
+            t = Math.Max(0.0, Math.Min(1.0, t));
+            int r = (int)Math.Round(a.R + (b.R - a.R) * t);
+            int g = (int)Math.Round(a.G + (b.G - a.G) * t);
+            int bl = (int)Math.Round(a.B + (b.B - a.B) * t);
+            return Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), r, g, bl);
         }
 
         private static void OnTick()
         {
             if (_glowForm == null || _glowForm.IsDisposed) return;
 
-            bool vis;
-            Rectangle bounds;
-            int cx, cy;
-            bool showCur;
-            string lbl;
-            int rx, ry;
-            long rippleElapsed;
-
+            bool vis; Rectangle bounds; int cx, cy; float lean; bool showCur; string lbl; int rx, ry; long rippleElapsed;
             lock (LockObj)
             {
                 long now = Clock.ElapsedMilliseconds;
@@ -529,13 +457,8 @@ namespace OpenComputerUse
                     _showCursor = false;
                 }
                 vis = _visible && _enabled;
-                bounds = _bounds;
-                cx = _cursorX;
-                cy = _cursorY;
-                showCur = _showCursor;
-                lbl = _label;
-                rx = _rippleX;
-                ry = _rippleY;
+                bounds = _bounds; cx = _cursorX; cy = _cursorY; lean = _cursorLean;
+                showCur = _showCursor; lbl = _label; rx = _rippleX; ry = _rippleY;
                 rippleElapsed = _rippleStartMs > 0 ? (now - _rippleStartMs) : 99999;
             }
 
@@ -546,7 +469,6 @@ namespace OpenComputerUse
                 return;
             }
 
-            // Global Escape key detection while overlay is active
             if ((NativeMethods.GetAsyncKeyState(0x1B) & 0x8000) != 0)
             {
                 _emergencyStopped = true;
@@ -555,7 +477,13 @@ namespace OpenComputerUse
             }
 
             double tSec = Clock.ElapsedMilliseconds / 1000.0;
-            double pulse = 0.78 + 0.22 * Math.Sin(tSec * 2.8);
+            double pulse = 0.78 + 0.22 * Math.Sin(tSec * 2.4);
+            double hueWave = 0.5 + 0.5 * Math.Sin(tSec * 1.3);
+
+            // Antigravity Aurora Palette: Electric Indigo (#6366F1) <-> Cosmic Violet (#8B5CF6) <-> Luminous Cyan (#38BDF8)
+            var cIndigo = Color.FromArgb(99, 102, 241);
+            var cViolet = Color.FromArgb(139, 92, 246);
+            var cCyan = Color.FromArgb(56, 189, 248);
 
             using (var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(bmp))
@@ -563,64 +491,72 @@ namespace OpenComputerUse
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
 
-                // Multi-layer Claude-style warm orange inward edge glow (#D97757 -> #F59E0B)
-                int layers = 10;
+                int layers = 11;
+                var fullRect = new Rectangle(0, 0, bounds.Width, bounds.Height);
                 for (int i = 0; i < layers; i++)
                 {
                     double frac = 1.0 - (double)i / layers;
-                    int alpha = (int)Math.Round((i == 0 ? 220 : 120 * frac * frac) * pulse);
+                    int alpha = (int)Math.Round((i == 0 ? 228 : 128 * frac * frac) * pulse);
                     int thickness = i == 0 ? 4 : 3;
                     int inset = i * 3;
                     if (bounds.Width - inset * 2 <= 4 || bounds.Height - inset * 2 <= 4) break;
-                    using (var pen = new Pen(Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), 217, 119, 87), thickness))
+
+                    var startC = LerpColor(cIndigo, cCyan, hueWave, alpha);
+                    var endC = LerpColor(cCyan, cViolet, hueWave, alpha);
+                    using (var grad = new LinearGradientBrush(fullRect, startC, endC, (float)((tSec * 28) % 360)))
+                    using (var pen = new Pen(grad, thickness))
                     {
                         g.DrawRectangle(pen, inset + thickness / 2f, inset + thickness / 2f, bounds.Width - inset * 2 - thickness, bounds.Height - inset * 2 - thickness);
                     }
                 }
 
-                // Expanding click ripple ring
+                // Luminous Cyan-Indigo Click Ripple Ring
                 if (rippleElapsed >= 0 && rippleElapsed < 480)
                 {
                     double rp = rippleElapsed / 480.0;
                     double ease = 1.0 - Math.Pow(1.0 - rp, 3);
-                    float rad = (float)(6 + ease * 28);
-                    int rAlpha = (int)Math.Round((1.0 - rp) * 220);
+                    float rad = (float)(6 + ease * 30);
+                    int rAlpha = (int)Math.Round((1.0 - rp) * 230);
                     float localRx = rx - bounds.X;
                     float localRy = ry - bounds.Y;
-                    using (var pen = new Pen(Color.FromArgb(rAlpha, 217, 119, 87), 3f))
-                    using (var br = new SolidBrush(Color.FromArgb(rAlpha / 4, 217, 119, 87)))
+                    using (var pen = new Pen(Color.FromArgb(rAlpha, 56, 189, 248), 3f))
+                    using (var br = new SolidBrush(Color.FromArgb(rAlpha / 4, 99, 102, 241)))
                     {
                         g.FillEllipse(br, localRx - rad, localRy - rad, rad * 2, rad * 2);
                         g.DrawEllipse(pen, localRx - rad, localRy - rad, rad * 2, rad * 2);
                     }
                 }
 
-                // Animated virtual desktop cursor + pill label
+                // Antigravity Aurora Virtual Cursor + Pill Label
                 if (showCur)
                 {
                     float lx = cx - bounds.X;
                     float ly = cy - bounds.Y;
                     if (lx >= -20 && ly >= -20 && lx <= bounds.Width + 20 && ly <= bounds.Height + 20)
                     {
+                        var st = g.Save();
+                        g.TranslateTransform(lx, ly);
+                        if (Math.Abs(lean) > 0.1f) g.RotateTransform(lean);
                         var arrow = new[]
                         {
-                            new PointF(lx, ly),
-                            new PointF(lx + 16, ly + 9.5f),
-                            new PointF(lx + 9, ly + 11.5f),
-                            new PointF(lx + 6, ly + 19f),
-                            new PointF(lx, ly)
+                            new PointF(0, 0),
+                            new PointF(16.5f, 9.5f),
+                            new PointF(9.2f, 11.6f),
+                            new PointF(6.2f, 19.2f),
+                            new PointF(0, 0)
                         };
-                        using (var shadowBr = new SolidBrush(Color.FromArgb(90, 0, 0, 0)))
+                        using (var shadowBr = new SolidBrush(Color.FromArgb(95, 15, 23, 42)))
                         {
                             var sh = arrow.Select(pt => new PointF(pt.X + 1.5f, pt.Y + 2f)).ToArray();
                             g.FillPolygon(shadowBr, sh);
                         }
-                        using (var fillBr = new SolidBrush(Color.FromArgb(245, 217, 119, 87)))
+                        using (var fillBr = new LinearGradientBrush(new RectangleF(0, 0, 18, 20), Color.FromArgb(245, 99, 102, 241), Color.FromArgb(245, 56, 189, 248), 45f))
                         using (var outlinePen = new Pen(Color.White, 1.8f) { LineJoin = LineJoin.Round })
                         {
                             g.FillPolygon(fillBr, arrow);
                             g.DrawPolygon(outlinePen, arrow);
                         }
+                        g.Restore(st);
 
                         if (!string.IsNullOrEmpty(lbl))
                         {
@@ -630,10 +566,12 @@ namespace OpenComputerUse
                                 float bx = Math.Min(bounds.Width - sz.Width - 20, lx + 20);
                                 float by = Math.Min(bounds.Height - sz.Height - 12, ly + 18);
                                 var pill = new RectangleF(bx, by, sz.Width + 12, sz.Height + 4);
-                                using (var bg = new SolidBrush(Color.FromArgb(225, 20, 20, 24)))
+                                using (var bg = new SolidBrush(Color.FromArgb(230, 15, 18, 32)))
+                                using (var border = new Pen(Color.FromArgb(180, 56, 189, 248), 1f))
                                 using (var fg = new SolidBrush(Color.White))
                                 {
                                     g.FillRectangle(bg, pill);
+                                    g.DrawRectangle(border, pill.X, pill.Y, pill.Width, pill.Height);
                                     g.DrawString(lbl, font, fg, bx + 6, by + 2);
                                 }
                             }
@@ -660,90 +598,57 @@ namespace OpenComputerUse
     internal sealed class FrameState
     {
         public Bitmap FullBitmap;
-        public int OriginX;
-        public int OriginY;
-        public int PhysicalWidth;
-        public int PhysicalHeight;
-        public int ImageWidth;
-        public int ImageHeight;
-        public double ScaleX;
-        public double ScaleY;
+        public int OriginX; public int OriginY;
+        public int PhysicalWidth; public int PhysicalHeight;
+        public int ImageWidth; public int ImageHeight;
+        public double ScaleX; public double ScaleY;
         public IntPtr Hwnd;
     }
 
     internal sealed class CachedAxElement
     {
-        public int Index;
-        public AutomationElement Element;
-        public string Role;
-        public string Name;
-        public string AutomationId;
-        public string ClassName;
-        public int ScreenX;
-        public int ScreenY;
-        public int ScreenW;
-        public int ScreenH;
-        public int FrameX;
-        public int FrameY;
-        public int FrameW;
-        public int FrameH;
-        public bool IsEnabled;
-        public bool HasFocus;
+        public int Index; public AutomationElement Element;
+        public string Role; public string Name; public string AutomationId; public string ClassName;
+        public int ScreenX; public int ScreenY; public int ScreenW; public int ScreenH;
+        public int FrameX; public int FrameY; public int FrameW; public int FrameH;
+        public bool IsEnabled; public bool HasFocus;
     }
 
     internal static class KeyMap
     {
         private static readonly Dictionary<string, ushort> NamedKeys = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase)
         {
-            {"backspace", 0x08}, {"bs", 0x08},
-            {"tab", 0x09},
-            {"return", 0x0D}, {"enter", 0x0D},
+            {"backspace", 0x08}, {"bs", 0x08}, {"tab", 0x09}, {"return", 0x0D}, {"enter", 0x0D},
             {"shift", 0x10}, {"shift_l", 0xA0}, {"shift_r", 0xA1},
             {"ctrl", 0x11}, {"control", 0x11}, {"control_l", 0xA2}, {"control_r", 0xA3},
             {"alt", 0x12}, {"alt_l", 0xA4}, {"alt_r", 0xA5}, {"option", 0x12},
-            {"pause", 0x13},
-            {"capslock", 0x14}, {"caps_lock", 0x14},
-            {"escape", 0x1B}, {"esc", 0x1B},
+            {"pause", 0x13}, {"capslock", 0x14}, {"caps_lock", 0x14}, {"escape", 0x1B}, {"esc", 0x1B},
             {"space", 0x20}, {" ", 0x20},
             {"page_up", 0x21}, {"pageup", 0x21}, {"prior", 0x21}, {"pgup", 0x21},
             {"page_down", 0x22}, {"pagedown", 0x22}, {"next", 0x22}, {"pgdn", 0x22},
-            {"end", 0x23},
-            {"home", 0x24},
-            {"left", 0x25}, {"arrowleft", 0x25},
-            {"up", 0x26}, {"arrowup", 0x26},
-            {"right", 0x27}, {"arrowright", 0x27},
-            {"down", 0x28}, {"arrowdown", 0x28},
+            {"end", 0x23}, {"home", 0x24},
+            {"left", 0x25}, {"arrowleft", 0x25}, {"up", 0x26}, {"arrowup", 0x26},
+            {"right", 0x27}, {"arrowright", 0x27}, {"down", 0x28}, {"arrowdown", 0x28},
             {"print", 0x2C}, {"printscreen", 0x2C}, {"prtsc", 0x2C},
-            {"insert", 0x2D}, {"ins", 0x2D},
-            {"delete", 0x2E}, {"del", 0x2E},
+            {"insert", 0x2D}, {"ins", 0x2D}, {"delete", 0x2E}, {"del", 0x2E},
             {"win", 0x5B}, {"super", 0x5B}, {"super_l", 0x5B}, {"meta", 0x5B}, {"command", 0x5B}, {"cmd", 0x5B}, {"lwin", 0x5B},
-            {"rwin", 0x5C}, {"super_r", 0x5C},
-            {"apps", 0x5D}, {"menu", 0x5D},
-            {"f1", 0x70}, {"f2", 0x71}, {"f3", 0x72}, {"f4", 0x73},
-            {"f5", 0x74}, {"f6", 0x75}, {"f7", 0x76}, {"f8", 0x77},
-            {"f9", 0x78}, {"f10", 0x79}, {"f11", 0x7A}, {"f12", 0x7B},
-            {"f13", 0x7C}, {"f14", 0x7D}, {"f15", 0x7E}, {"f16", 0x7F},
-            {"f17", 0x80}, {"f18", 0x81}, {"f19", 0x82}, {"f20", 0x83},
-            {"f21", 0x84}, {"f22", 0x85}, {"f23", 0x86}, {"f24", 0x87},
+            {"rwin", 0x5C}, {"super_r", 0x5C}, {"apps", 0x5D}, {"menu", 0x5D},
+            {"f1", 0x70}, {"f2", 0x71}, {"f3", 0x72}, {"f4", 0x73}, {"f5", 0x74}, {"f6", 0x75},
+            {"f7", 0x76}, {"f8", 0x77}, {"f9", 0x78}, {"f10", 0x79}, {"f11", 0x7A}, {"f12", 0x7B},
+            {"f13", 0x7C}, {"f14", 0x7D}, {"f15", 0x7E}, {"f16", 0x7F}, {"f17", 0x80}, {"f18", 0x81},
+            {"f19", 0x82}, {"f20", 0x83}, {"f21", 0x84}, {"f22", 0x85}, {"f23", 0x86}, {"f24", 0x87},
             {"numlock", 0x90}, {"scrolllock", 0x91},
-            {"minus", 0xBD}, {"-", 0xBD},
-            {"equal", 0xBB}, {"=", 0xBB}, {"plus", 0xBB},
-            {"bracketleft", 0xDB}, {"[", 0xDB},
-            {"bracketright", 0xDD}, {"]", 0xDD},
-            {"backslash", 0xDC}, {"\\", 0xDC},
-            {"semicolon", 0xBA}, {";", 0xBA},
-            {"apostrophe", 0xDE}, {"'", 0xDE},
-            {"comma", 0xBC}, {",", 0xBC},
-            {"period", 0xBE}, {".", 0xBE},
-            {"slash", 0xBF}, {"/", 0xBF},
-            {"grave", 0xC0}, {"`", 0xC0},
+            {"minus", 0xBD}, {"-", 0xBD}, {"equal", 0xBB}, {"=", 0xBB}, {"plus", 0xBB},
+            {"bracketleft", 0xDB}, {"[", 0xDB}, {"bracketright", 0xDD}, {"]", 0xDD},
+            {"backslash", 0xDC}, {"\\", 0xDC}, {"semicolon", 0xBA}, {";", 0xBA},
+            {"apostrophe", 0xDE}, {"'", 0xDE}, {"comma", 0xBC}, {",", 0xBC},
+            {"period", 0xBE}, {".", 0xBE}, {"slash", 0xBF}, {"/", 0xBF}, {"grave", 0xC0}, {"`", 0xC0},
             {"volume_mute", 0xAD}, {"volume_down", 0xAE}, {"volume_up", 0xAF}
         };
 
         private static readonly HashSet<ushort> ExtendedKeys = new HashSet<ushort>
         {
-            0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,
-            0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5
+            0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5
         };
 
         public static bool IsExtended(ushort vk) { return ExtendedKeys.Contains(vk); }
@@ -762,11 +667,7 @@ namespace OpenComputerUse
                 if (ch >= 'A' && ch <= 'Z') { needsShift = true; return (ushort)ch; }
                 if (ch >= '0' && ch <= '9') return (ushort)ch;
                 short scanned = NativeMethods.VkKeyScanEx(ch, NativeMethods.GetKeyboardLayout(0));
-                if (scanned != -1)
-                {
-                    needsShift = ((scanned >> 8) & 1) != 0;
-                    return (ushort)(scanned & 0xFF);
-                }
+                if (scanned != -1) { needsShift = ((scanned >> 8) & 1) != 0; return (ushort)(scanned & 0xFF); }
             }
             return 0;
         }
@@ -779,6 +680,7 @@ namespace OpenComputerUse
         private static FrameState _screenFrame = null;
         private static FrameState _appFrame = null;
         private static Dictionary<int, CachedAxElement> _axCache = new Dictionary<int, CachedAxElement>();
+        private static bool _collisionWatchEnabled = true;
 
         [MTAThread]
         public static void Main(string[] args)
@@ -788,10 +690,7 @@ namespace OpenComputerUse
                 if (!NativeMethods.SetProcessDpiAwarenessContext(NativeMethods.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
                     NativeMethods.SetProcessDPIAware();
             }
-            catch
-            {
-                try { NativeMethods.SetProcessDPIAware(); } catch { }
-            }
+            catch { try { NativeMethods.SetProcessDPIAware(); } catch { } }
 
             Console.InputEncoding = new UTF8Encoding(false);
             Console.OutputEncoding = new UTF8Encoding(false);
@@ -810,8 +709,7 @@ namespace OpenComputerUse
                         ? (Dictionary<string, object>)req["params"]
                         : new Dictionary<string, object>();
 
-                    // Clear emergency stop on explicit new top-level action unless checking status
-                    if (cmd != "ping" && cmd != "overlay_hide")
+                    if (cmd != "ping" && cmd != "overlay_control")
                     {
                         if (DesktopOverlayManager.EmergencyStopped && GetBool(p, "respectStop", false))
                             throw new InvalidOperationException("Desktop automation stopped by user (Esc / Stop button)");
@@ -841,7 +739,7 @@ namespace OpenComputerUse
         {
             switch (cmd)
             {
-                case "ping": return new Dictionary<string, object> { {"pong", true}, {"pid", Process.GetCurrentProcess().Id}, {"overlayEnabled", DesktopOverlayManager.Enabled} };
+                case "ping": return new Dictionary<string, object> { {"pong", true}, {"pid", Process.GetCurrentProcess().Id}, {"overlayEnabled", DesktopOverlayManager.Enabled}, {"collisionWatch", _collisionWatchEnabled} };
                 case "overlay_control": return CmdOverlayControl(p);
                 case "list_displays": return CmdListDisplays();
                 case "switch_display": return CmdSwitchDisplay(p);
@@ -867,13 +765,14 @@ namespace OpenComputerUse
                 case "list_apps": return CmdListApps();
                 case "open_application": return CmdOpenApplication(p);
 
-                // App-Scoped Mode
+                // App-Scoped Mode (Background-first + Smart Foreground Fallback)
                 case "app_list_windows": return CmdAppListWindows(p);
                 case "app_focus": return CmdAppFocus(p);
                 case "app_screenshot": return CmdAppScreenshot(p);
                 case "app_zoom": return CmdZoom(p, true);
                 case "app_ax_find": return CmdAppAxFind(p);
                 case "app_read_element": return CmdAppReadElement(p);
+                case "app_focused_control": return CmdAppFocusedControl();
                 case "app_click": return CmdAppClick(p);
                 case "app_type": return CmdAppType(p);
                 case "app_key": return CmdAppKey(p);
@@ -881,8 +780,7 @@ namespace OpenComputerUse
                 case "app_drag": return CmdAppDrag(p);
                 case "app_menu": return CmdAppMenu(p);
 
-                default:
-                    throw new InvalidOperationException("Unknown command: " + cmd);
+                default: throw new InvalidOperationException("Unknown command: " + cmd);
             }
         }
 
@@ -1006,31 +904,114 @@ namespace OpenComputerUse
             NativeMethods.SendInput(1, inp, Marshal.SizeOf(typeof(NativeMethods.INPUT)));
         }
 
-        private static void SmoothMoveTo(int targetX, int targetY, int durationMs, Rectangle overlayBounds, string label)
+        // Pre-click PixelCompare: checks if a 28x28 patch around (physX, physY) changed dramatically since last full screenshot
+        private static string CheckStalePixels(int physX, int physY, bool appScoped)
+        {
+            FrameState fs = appScoped ? _appFrame : _screenFrame;
+            if (fs == null || fs.FullBitmap == null) return null;
+            int localX = physX - fs.OriginX;
+            int localY = physY - fs.OriginY;
+            int half = 14;
+            if (localX - half < 0 || localY - half < 0 || localX + half >= fs.PhysicalWidth || localY + half >= fs.PhysicalHeight)
+                return null;
+
+            int size = half * 2;
+            using (var livePatch = new Bitmap(size, size, PixelFormat.Format24bppRgb))
+            {
+                using (var g = Graphics.FromImage(livePatch))
+                {
+                    IntPtr hdcDest = g.GetHdc();
+                    IntPtr hdcSrc = NativeMethods.GetDC(IntPtr.Zero);
+                    try { NativeMethods.BitBlt(hdcDest, 0, 0, size, size, hdcSrc, physX - half, physY - half, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT); }
+                    finally { NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc); g.ReleaseHdc(hdcDest); }
+                }
+
+                int total = 0, diff = 0;
+                for (int y = 0; y < size; y += 2)
+                {
+                    for (int x = 0; x < size; x += 2)
+                    {
+                        var c1 = fs.FullBitmap.GetPixel(localX - half + x, localY - half + y);
+                        var c2 = livePatch.GetPixel(x, y);
+                        int delta = Math.Abs(c1.R - c2.R) + Math.Abs(c1.G - c2.G) + Math.Abs(c1.B - c2.B);
+                        total++;
+                        if (delta > 65) diff++;
+                    }
+                }
+                double ratio = total > 0 ? (double)diff / total : 0;
+                if (ratio > 0.45)
+                    return string.Format("Target area pixels changed ({0:P0}) since last screenshot; screen may have updated.", ratio);
+            }
+            return null;
+        }
+
+        // Fitts's Law + Quintic Smootherstep + Natural Arc + Micro-Overshoot + Velocity Lean + CollisionWatch!
+        private static bool SmoothMoveTo(int targetX, int targetY, int requestedDurationMs, Rectangle overlayBounds, string label)
         {
             NativeMethods.POINT start;
             NativeMethods.GetCursorPos(out start);
-            if (durationMs <= 0)
+            double dx = targetX - start.X;
+            double dy = targetY - start.Y;
+            double dist = Math.Sqrt(dx * dx + dy * dy);
+
+            if (requestedDurationMs == 0 || dist < 3)
             {
                 SendMouseRaw(targetX, targetY, NativeMethods.MOUSEEVENTF_MOVE, 0);
-                DesktopOverlayManager.UpdateCursor(overlayBounds, targetX, targetY, label, false);
-                return;
+                DesktopOverlayManager.UpdateCursor(overlayBounds, targetX, targetY, 0f, label, false);
+                return false;
             }
-            int steps = Math.Max(5, Math.Min(28, durationMs / 8));
+
+            // Fitts's Law: baseMs(80) + perBitMs(70) * log2(dist / 24 + 1), clamped [120, 340]
+            int fittsMs = (int)Math.Round(Math.Max(120, Math.Min(340, 80.0 + 70.0 * Math.Log(dist / 24.0 + 1.0, 2.0))));
+            int durationMs = requestedDurationMs > 0 ? Math.Min(450, requestedDurationMs) : fittsMs;
+            int steps = Math.Max(8, Math.Min(26, durationMs / 10));
             int sleepMs = Math.Max(1, durationMs / steps);
+
+            double arcAmp = Math.Min(26.0, dist * 0.085);
+            double overshoot = Math.Min(3.5, dist * 0.025);
+            double ux = dx / Math.Max(1e-6, dist);
+            double uy = dy / Math.Max(1e-6, dist);
+            double perpX = -uy;
+            double perpY = ux;
+            float maxLean = (float)Math.Max(-9.0, Math.Min(9.0, dx * 0.025));
+
+            int expectedX = start.X;
+            int expectedY = start.Y;
+
             for (int i = 1; i <= steps; i++)
             {
                 CheckStop();
+                if (_collisionWatchEnabled && i > 2)
+                {
+                    NativeMethods.POINT actual;
+                    NativeMethods.GetCursorPos(out actual);
+                    double drift = Math.Sqrt(Math.Pow(actual.X - expectedX, 2) + Math.Pow(actual.Y - expectedY, 2));
+                    if (drift > 55)
+                    {
+                        DesktopOverlayManager.Hide();
+                        return true; // User took over mouse!
+                    }
+                }
+
                 double t = (double)i / steps;
-                double ease = 1.0 - Math.Pow(1.0 - t, 3);
-                // Slight natural quadratic arc for human-like silky movement
-                double arc = Math.Sin(t * Math.PI) * Math.Min(18.0, Math.Abs(targetX - start.X) * 0.04);
-                int cx = (int)Math.Round(start.X + (targetX - start.X) * ease);
-                int cy = (int)Math.Round(start.Y + (targetY - start.Y) * ease - arc);
+                // Quintic smootherstep
+                double s = t * t * t * (10.0 - 15.0 * t + 6.0 * t * t);
+                double arc = Math.Sin(t * Math.PI) * arcAmp;
+                // Tiny human-like overshoot peaking near t=0.82 then settling cleanly to 0 at t=1.0
+                double over = (t > 0.65 && t < 1.0) ? Math.Sin(((t - 0.65) / 0.35) * Math.PI) * overshoot : 0.0;
+
+                int cx = (int)Math.Round(start.X + dx * s + perpX * arc + ux * over);
+                int cy = (int)Math.Round(start.Y + dy * s + perpY * arc + uy * over);
+                if (i == steps) { cx = targetX; cy = targetY; }
+                float lean = (float)(maxLean * Math.Sin(t * Math.PI));
+
                 SendMouseRaw(cx, cy, NativeMethods.MOUSEEVENTF_MOVE, 0);
-                DesktopOverlayManager.UpdateCursor(overlayBounds, cx, cy, label, false);
+                DesktopOverlayManager.UpdateCursor(overlayBounds, cx, cy, lean, label, false);
+                expectedX = cx;
+                expectedY = cy;
                 if (i < steps) Thread.Sleep(sleepMs);
             }
+            return false;
         }
 
         private static void SendVk(ushort vk, bool keyUp)
@@ -1113,6 +1094,13 @@ namespace OpenComputerUse
             return r;
         }
 
+        private static string GetWindowClassName(IntPtr hwnd)
+        {
+            var sb = new StringBuilder(128);
+            NativeMethods.GetClassName(hwnd, sb, sb.Capacity);
+            return sb.ToString();
+        }
+
         private static void FocusHwnd(IntPtr hwnd)
         {
             if (NativeMethods.IsIconic(hwnd))
@@ -1142,23 +1130,27 @@ namespace OpenComputerUse
             Thread.Sleep(35);
         }
 
-        // ----------------- Overlay Control -----------------
+        private static IntPtr MakeLParam(int lo, int hi)
+        {
+            return new IntPtr((hi << 16) | (lo & 0xFFFF));
+        }
+
+        // ----------------- Overlay & Safety Control -----------------
 
         private static object CmdOverlayControl(Dictionary<string, object> p)
         {
             string action = GetString(p, "action", "status").ToLowerInvariant();
             if (action == "enable") DesktopOverlayManager.Enabled = true;
             else if (action == "disable") DesktopOverlayManager.Enabled = false;
-            else if (action == "show")
-            {
-                var b = GetActiveScreen().Bounds;
-                DesktopOverlayManager.Show(b, GetString(p, "label", "Agent active"), false);
-            }
+            else if (action == "show") DesktopOverlayManager.Show(GetActiveScreen().Bounds, GetString(p, "label", "Antigravity active"), false);
             else if (action == "hide") DesktopOverlayManager.Hide();
+            if (p.ContainsKey("collisionWatch") && p["collisionWatch"] != null)
+                _collisionWatchEnabled = GetBool(p, "collisionWatch", true);
 
             return new Dictionary<string, object>
             {
                 {"enabled", DesktopOverlayManager.Enabled},
+                {"collisionWatch", _collisionWatchEnabled},
                 {"emergencyStopped", DesktopOverlayManager.EmergencyStopped}
             };
         }
@@ -1184,9 +1176,7 @@ namespace OpenComputerUse
         private static object CmdSwitchDisplay(Dictionary<string, object> p)
         {
             int idx = GetInt(p, "displayIndex", 0);
-            var screens = Screen.AllScreens;
-            if (idx < 0 || idx >= screens.Length)
-                throw new ArgumentOutOfRangeException("displayIndex");
+            if (idx < 0 || idx >= Screen.AllScreens.Length) throw new ArgumentOutOfRangeException("displayIndex");
             _activeDisplayIndex = idx;
             return CmdListDisplays();
         }
@@ -1212,15 +1202,8 @@ namespace OpenComputerUse
             {
                 IntPtr hdcDest = g.GetHdc();
                 IntPtr hdcSrc = NativeMethods.GetDC(IntPtr.Zero);
-                try
-                {
-                    NativeMethods.BitBlt(hdcDest, 0, 0, scr.Bounds.Width, scr.Bounds.Height, hdcSrc, scr.Bounds.X, scr.Bounds.Y, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT);
-                }
-                finally
-                {
-                    NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc);
-                    g.ReleaseHdc(hdcDest);
-                }
+                try { NativeMethods.BitBlt(hdcDest, 0, 0, scr.Bounds.Width, scr.Bounds.Height, hdcSrc, scr.Bounds.X, scr.Bounds.Y, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT); }
+                finally { NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc); g.ReleaseHdc(hdcDest); }
             }
 
             double scaleX, scaleY;
@@ -1243,18 +1226,12 @@ namespace OpenComputerUse
 
                 return new Dictionary<string, object>
                 {
-                    {"imageBase64", Convert.ToBase64String(bytes)},
-                    {"mimeType", mime},
-                    {"imageWidth", scaled.Width},
-                    {"imageHeight", scaled.Height},
-                    {"physicalWidth", scr.Bounds.Width},
-                    {"physicalHeight", scr.Bounds.Height},
-                    {"originX", scr.Bounds.X},
-                    {"originY", scr.Bounds.Y},
-                    {"scaleX", scaleX},
-                    {"scaleY", scaleY},
-                    {"displayIndex", _activeDisplayIndex},
-                    {"cursor", new[] { curFrame.X, curFrame.Y }}
+                    {"imageBase64", Convert.ToBase64String(bytes)}, {"mimeType", mime},
+                    {"imageWidth", scaled.Width}, {"imageHeight", scaled.Height},
+                    {"physicalWidth", scr.Bounds.Width}, {"physicalHeight", scr.Bounds.Height},
+                    {"originX", scr.Bounds.X}, {"originY", scr.Bounds.Y},
+                    {"scaleX", scaleX}, {"scaleY", scaleY},
+                    {"displayIndex", _activeDisplayIndex}, {"cursor", new[] { curFrame.X, curFrame.Y }}
                 };
             }
         }
@@ -1265,16 +1242,14 @@ namespace OpenComputerUse
             if (fs == null || fs.FullBitmap == null)
                 throw new InvalidOperationException("No cached screenshot available. Take a screenshot first.");
             double[] region = GetDoubleArray(p, "region");
-            if (region == null || region.Length != 4)
-                throw new ArgumentException("region must be [x0, y0, x1, y1]");
+            if (region == null || region.Length != 4) throw new ArgumentException("region must be [x0, y0, x1, y1]");
 
             int x0 = Math.Max(0, Math.Min(fs.PhysicalWidth - 1, (int)Math.Floor(region[0] * fs.ScaleX)));
             int y0 = Math.Max(0, Math.Min(fs.PhysicalHeight - 1, (int)Math.Floor(region[1] * fs.ScaleY)));
             int x1 = Math.Max(x0 + 1, Math.Min(fs.PhysicalWidth, (int)Math.Ceiling(region[2] * fs.ScaleX)));
             int y1 = Math.Max(y0 + 1, Math.Min(fs.PhysicalHeight, (int)Math.Ceiling(region[3] * fs.ScaleY)));
 
-            int cw = x1 - x0;
-            int ch = y1 - y0;
+            int cw = x1 - x0, ch = y1 - y0;
             int maxWidth = GetInt(p, "maxWidth", 1280);
             string format = GetString(p, "format", "png");
             int quality = GetInt(p, "quality", 92);
@@ -1288,11 +1263,8 @@ namespace OpenComputerUse
                     byte[] bytes = EncodeBitmap(outBmp, format, quality, out mime);
                     return new Dictionary<string, object>
                     {
-                        {"imageBase64", Convert.ToBase64String(bytes)},
-                        {"mimeType", mime},
-                        {"cropWidth", outBmp.Width},
-                        {"cropHeight", outBmp.Height},
-                        {"region", region},
+                        {"imageBase64", Convert.ToBase64String(bytes)}, {"mimeType", mime},
+                        {"cropWidth", outBmp.Width}, {"cropHeight", outBmp.Height}, {"region", region},
                         {"coordinateFrame", new Dictionary<string, object> { {"width", fs.ImageWidth}, {"height", fs.ImageHeight} }}
                     };
                 }
@@ -1312,30 +1284,26 @@ namespace OpenComputerUse
             double[] coord = GetDoubleArray(p, "coordinate");
             if (coord == null || coord.Length != 2) throw new ArgumentException("coordinate [x, y] required");
             bool raw = GetBool(p, "raw", false);
-            int durationMs = GetInt(p, "durationMs", 95);
+            int durationMs = GetInt(p, "durationMs", -1); // -1 = Fitts's Law adaptive duration
             var pt = FrameToPhysical(coord[0], coord[1], appScoped, raw);
             var ob = GetOverlayBounds(appScoped, appScoped && _appFrame != null ? _appFrame.Hwnd : IntPtr.Zero);
-            SmoothMoveTo(pt.X, pt.Y, durationMs, ob, "Moving");
-            return new Dictionary<string, object> { {"moved", true}, {"physical", new[] { pt.X, pt.Y }} };
+            bool takeover = SmoothMoveTo(pt.X, pt.Y, durationMs, ob, "Moving");
+            return new Dictionary<string, object> { {"moved", !takeover}, {"userTookOver", takeover}, {"physical", new[] { pt.X, pt.Y }} };
         }
 
         private static void PressModifiers(string[] mods, bool keyUp)
         {
             if (mods == null) return;
             var list = keyUp ? mods.Reverse() : mods;
-            foreach (var m in list)
-            {
-                bool s;
-                ushort vk = KeyMap.Resolve(m, out s);
-                if (vk != 0) SendVk(vk, keyUp);
-            }
+            foreach (var m in list) { bool s; ushort vk = KeyMap.Resolve(m, out s); if (vk != 0) SendVk(vk, keyUp); }
         }
 
         private static object CmdClick(Dictionary<string, object> p, string button, int count, bool appScoped)
         {
             double[] coord = GetDoubleArray(p, "coordinate");
             bool raw = GetBool(p, "raw", false);
-            int moveMs = GetInt(p, "moveMs", 80);
+            int moveMs = GetInt(p, "moveMs", -1);
+            bool verifyPixels = GetBool(p, "verifyPixels", false);
             string[] mods = GetStringArray(p, "modifiers");
             string label = GetString(p, "label", count == 2 ? "Double-click" : button == "right" ? "Right-click" : "Click");
             var ob = GetOverlayBounds(appScoped, appScoped && _appFrame != null ? _appFrame.Hwnd : IntPtr.Zero);
@@ -1344,7 +1312,15 @@ namespace OpenComputerUse
             if (coord != null && coord.Length == 2)
             {
                 pt = FrameToPhysical(coord[0], coord[1], appScoped, raw);
-                SmoothMoveTo(pt.X, pt.Y, moveMs, ob, label);
+                if (verifyPixels)
+                {
+                    string stale = CheckStalePixels(pt.X, pt.Y, appScoped);
+                    if (stale != null)
+                        return new Dictionary<string, object> { {"clicked", false}, {"staleWarning", stale}, {"physical", new[] { pt.X, pt.Y }} };
+                }
+                bool takeover = SmoothMoveTo(pt.X, pt.Y, moveMs, ob, label);
+                if (takeover)
+                    return new Dictionary<string, object> { {"clicked", false}, {"userTookOver", true}, {"message", "Paused because user moved the mouse."} };
                 Thread.Sleep(10);
             }
             else
@@ -1354,10 +1330,9 @@ namespace OpenComputerUse
                 pt = new Point(cur.X, cur.Y);
             }
 
-            DesktopOverlayManager.UpdateCursor(ob, pt.X, pt.Y, label, true);
+            DesktopOverlayManager.UpdateCursor(ob, pt.X, pt.Y, 0f, label, true);
 
-            uint downFlag = NativeMethods.MOUSEEVENTF_LEFTDOWN;
-            uint upFlag = NativeMethods.MOUSEEVENTF_LEFTUP;
+            uint downFlag = NativeMethods.MOUSEEVENTF_LEFTDOWN, upFlag = NativeMethods.MOUSEEVENTF_LEFTUP;
             if (button == "right") { downFlag = NativeMethods.MOUSEEVENTF_RIGHTDOWN; upFlag = NativeMethods.MOUSEEVENTF_RIGHTUP; }
             else if (button == "middle") { downFlag = NativeMethods.MOUSEEVENTF_MIDDLEDOWN; upFlag = NativeMethods.MOUSEEVENTF_MIDDLEUP; }
 
@@ -1387,14 +1362,8 @@ namespace OpenComputerUse
                 pt = FrameToPhysical(coord[0], coord[1], appScoped, raw);
                 SendMouseRaw(pt.X, pt.Y, NativeMethods.MOUSEEVENTF_MOVE, 0);
             }
-            else
-            {
-                NativeMethods.POINT cur;
-                NativeMethods.GetCursorPos(out cur);
-                pt = new Point(cur.X, cur.Y);
-            }
-            uint flag = down ? NativeMethods.MOUSEEVENTF_LEFTDOWN : NativeMethods.MOUSEEVENTF_LEFTUP;
-            SendMouseRaw(pt.X, pt.Y, flag, 0);
+            else { NativeMethods.POINT cur; NativeMethods.GetCursorPos(out cur); pt = new Point(cur.X, cur.Y); }
+            SendMouseRaw(pt.X, pt.Y, down ? NativeMethods.MOUSEEVENTF_LEFTDOWN : NativeMethods.MOUSEEVENTF_LEFTUP, 0);
             return new Dictionary<string, object> { {"ok", true}, {"down", down}, {"physical", new[] { pt.X, pt.Y }} };
         }
 
@@ -1411,15 +1380,16 @@ namespace OpenComputerUse
             var p1 = FrameToPhysical(start[0], start[1], appScoped, raw);
             var p2 = FrameToPhysical(end[0], end[1], appScoped, raw);
 
-            SmoothMoveTo(p1.X, p1.Y, 60, ob, "Dragging");
+            if (SmoothMoveTo(p1.X, p1.Y, 90, ob, "Dragging"))
+                return new Dictionary<string, object> { {"dragged", false}, {"userTookOver", true} };
             Thread.Sleep(25);
             SendMouseRaw(p1.X, p1.Y, NativeMethods.MOUSEEVENTF_LEFTDOWN, 0);
             Thread.Sleep(35);
-            SmoothMoveTo(p2.X, p2.Y, durationMs, ob, "Dragging");
-            Thread.Sleep(35);
+            bool takeover = SmoothMoveTo(p2.X, p2.Y, durationMs, ob, "Dragging");
+            Thread.Sleep(30);
             SendMouseRaw(p2.X, p2.Y, NativeMethods.MOUSEEVENTF_LEFTUP, 0);
 
-            return new Dictionary<string, object> { {"dragged", true}, {"from", new[] { p1.X, p1.Y }}, {"to", new[] { p2.X, p2.Y }} };
+            return new Dictionary<string, object> { {"dragged", !takeover}, {"userTookOver", takeover}, {"from", new[] { p1.X, p1.Y }}, {"to", new[] { p2.X, p2.Y }} };
         }
 
         private static object CmdScroll(Dictionary<string, object> p, bool appScoped)
@@ -1434,21 +1404,15 @@ namespace OpenComputerUse
             if (coord != null && coord.Length == 2)
             {
                 pt = FrameToPhysical(coord[0], coord[1], appScoped, raw);
-                SmoothMoveTo(pt.X, pt.Y, 45, ob, "Scroll " + dir);
+                SmoothMoveTo(pt.X, pt.Y, 60, ob, "Scroll " + dir);
                 Thread.Sleep(10);
             }
-            else
-            {
-                NativeMethods.POINT cur;
-                NativeMethods.GetCursorPos(out cur);
-                pt = new Point(cur.X, cur.Y);
-            }
+            else { NativeMethods.POINT cur; NativeMethods.GetCursorPos(out cur); pt = new Point(cur.X, cur.Y); }
 
             uint flag = (dir == "left" || dir == "right") ? NativeMethods.MOUSEEVENTF_HWHEEL : NativeMethods.MOUSEEVENTF_WHEEL;
             int sign = (dir == "up" || dir == "right") ? 1 : -1;
             int delta = sign * 120 * Math.Max(1, amount);
             SendMouseRaw(pt.X, pt.Y, flag, unchecked((uint)delta));
-
             return new Dictionary<string, object> { {"scrolled", true}, {"direction", dir}, {"amount", amount} };
         }
 
@@ -1507,8 +1471,8 @@ namespace OpenComputerUse
             ushort vk = KeyMap.Resolve(token, out s);
             if (vk == 0) throw new ArgumentException("Unknown key: " + token);
             SendVk(vk, false);
-            var end = Environment.TickCount + durationMs;
-            while (Environment.TickCount < end) { CheckStop(); Thread.Sleep(25); }
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < durationMs) { CheckStop(); Thread.Sleep(25); }
             SendVk(vk, true);
             return new Dictionary<string, object> { {"held", token}, {"durationMs", durationMs} };
         }
@@ -1518,30 +1482,23 @@ namespace OpenComputerUse
             double seconds = GetDouble(p, "duration", 1.0);
             int ms = Math.Max(0, Math.Min(30000, (int)Math.Round(seconds * 1000)));
             var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < ms)
-            {
-                CheckStop();
-                Thread.Sleep((int)Math.Min(50, ms - sw.ElapsedMilliseconds));
-            }
+            while (sw.ElapsedMilliseconds < ms) { CheckStop(); Thread.Sleep((int)Math.Min(50, ms - sw.ElapsedMilliseconds)); }
             return new Dictionary<string, object> { {"waitedMs", ms} };
         }
 
         private static T RunOnSta<T>(Func<T> fn)
         {
-            T result = default(T);
-            Exception error = null;
+            T result = default(T); Exception error = null;
             var th = new Thread(() => { try { result = fn(); } catch (Exception ex) { error = ex; } });
             th.SetApartmentState(ApartmentState.STA);
-            th.Start();
-            th.Join(5000);
+            th.Start(); th.Join(5000);
             if (error != null) throw error;
             return result;
         }
 
         private static object CmdReadClipboard()
         {
-            string text = RunOnSta(() => Clipboard.ContainsText() ? Clipboard.GetText() : "");
-            return new Dictionary<string, object> { {"text", text} };
+            return new Dictionary<string, object> { {"text", RunOnSta(() => Clipboard.ContainsText() ? Clipboard.GetText() : "")} };
         }
 
         private static object CmdWriteClipboard(Dictionary<string, object> p)
@@ -1571,7 +1528,7 @@ namespace OpenComputerUse
             return new Dictionary<string, object> { {"launched", target}, {"pid", pr != null ? pr.Id : 0} };
         }
 
-        // ----------------- App-Scoped Commands (Claude-Parity: element_index / element_name / include) -----------------
+        // ----------------- App-Scoped Mode (Background-First + UIA + Smart Fallback) -----------------
 
         private static CachedAxElement ResolveCachedElement(IntPtr hwnd, Dictionary<string, object> p)
         {
@@ -1580,7 +1537,7 @@ namespace OpenComputerUse
                 int idx = GetInt(p, "element_index", -1);
                 CachedAxElement c;
                 if (!_axCache.TryGetValue(idx, out c))
-                    throw new ArgumentException("element_index " + idx + " not found. Call app_ax_find or app_screenshot(include='tree') first.");
+                    throw new ArgumentException("element_index " + idx + " not found. Call app_ax_find or app_screenshot first.");
                 return c;
             }
             string elName = GetString(p, "element_name", "");
@@ -1590,7 +1547,6 @@ namespace OpenComputerUse
                          ?? _axCache.Values.FirstOrDefault(x => !string.IsNullOrEmpty(x.Name) && x.Name.IndexOf(elName, StringComparison.OrdinalIgnoreCase) >= 0);
                 if (found == null)
                 {
-                    // Auto-refresh UIA tree once to find element_name seamlessly!
                     CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"query", elName}, {"maxResults", 20} });
                     found = _axCache.Values.FirstOrDefault(x => string.Equals(x.Name, elName, StringComparison.OrdinalIgnoreCase))
                          ?? _axCache.Values.FirstOrDefault();
@@ -1650,11 +1606,9 @@ namespace OpenComputerUse
                 if (!string.IsNullOrEmpty(filter) && !title.ToLowerInvariant().Contains(filter) && !procName.ToLowerInvariant().Contains(filter))
                     return true;
 
-                var cls = new StringBuilder(128);
-                NativeMethods.GetClassName(hwnd, cls, cls.Capacity);
                 list.Add(new Dictionary<string, object>
                 {
-                    {"hwnd", hwnd.ToInt64()}, {"pid", pid}, {"processName", procName}, {"className", cls.ToString()},
+                    {"hwnd", hwnd.ToInt64()}, {"pid", pid}, {"processName", procName}, {"className", GetWindowClassName(hwnd)},
                     {"title", title}, {"isMinimized", NativeMethods.IsIconic(hwnd)}, {"isForeground", hwnd == fg},
                     {"bounds", new Dictionary<string, object> { {"x", rect.Left}, {"y", rect.Top}, {"width", rect.Width}, {"height", rect.Height} }}
                 });
@@ -1676,11 +1630,7 @@ namespace OpenComputerUse
         {
             IntPtr hwnd = GetHwnd(p);
             string include = GetString(p, "include", "both").ToLowerInvariant();
-            if (NativeMethods.IsIconic(hwnd))
-            {
-                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
-                Thread.Sleep(120);
-            }
+            if (NativeMethods.IsIconic(hwnd)) { NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE); Thread.Sleep(120); }
             var rect = GetWindowBounds(hwnd);
             if (rect.Width <= 0 || rect.Height <= 0) throw new InvalidOperationException("Window has invalid bounds");
 
@@ -1782,8 +1732,8 @@ namespace OpenComputerUse
             var queue = new Queue<Tuple<AutomationElement, int>>();
             queue.Enqueue(Tuple.Create(root, 0));
             var walker = TreeWalker.ControlViewWalker;
-
             int visited = 0;
+
             while (queue.Count > 0 && items.Count < maxResults && visited < 1500)
             {
                 var cur = queue.Dequeue();
@@ -1878,7 +1828,6 @@ namespace OpenComputerUse
                     ImageWidth = rect.Width, ImageHeight = rect.Height, ScaleX = 1.0, ScaleY = 1.0
                 };
             }
-
             return new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"count", items.Count}, {"elements", items} };
         }
 
@@ -1910,31 +1859,63 @@ namespace OpenComputerUse
             return info;
         }
 
+        private static object CmdAppFocusedControl()
+        {
+            var el = AutomationElement.FocusedElement;
+            if (el == null) return new Dictionary<string, object> { {"focused", false} };
+            var cur = el.Current;
+            var info = new Dictionary<string, object>
+            {
+                {"focused", true},
+                {"role", cur.ControlType != null ? cur.ControlType.ProgrammaticName.Replace("ControlType.", "") : "Unknown"},
+                {"name", cur.Name ?? ""},
+                {"automationId", cur.AutomationId ?? ""},
+                {"className", cur.ClassName ?? ""},
+                {"pid", cur.ProcessId},
+                {"enabled", cur.IsEnabled}
+            };
+            object pat;
+            if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
+                info["value"] = ((ValuePattern)pat).Current.Value;
+            return info;
+        }
+
         private static object CmdAppClick(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
             string button = GetString(p, "button", "left");
             int count = GetInt(p, "count", 1);
-            bool usePattern = GetBool(p, "usePattern", false);
+            bool background = GetBool(p, "background", true);
             var cached = ResolveCachedElement(hwnd, p);
 
             Dictionary<string, object> res;
             if (cached != null)
             {
-                if (usePattern && button == "left" && count == 1)
+                // Background-first UIA pattern click (zero focus steal!)
+                if (background && button == "left" && count == 1)
                 {
                     object pat;
                     if (cached.Element.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
                     {
+                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Invoke: " + cached.Name, true);
                         ((InvokePattern)pat).Invoke();
-                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "InvokePattern"}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.InvokePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
                         AttachPostInclude(res, hwnd, p);
                         return res;
                     }
                     if (cached.Element.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
                     {
+                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Toggle: " + cached.Name, true);
                         ((TogglePattern)pat).Toggle();
-                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "TogglePattern"}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.TogglePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        AttachPostInclude(res, hwnd, p);
+                        return res;
+                    }
+                    if (cached.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat))
+                    {
+                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Select: " + cached.Name, true);
+                        ((SelectionItemPattern)pat).Select();
+                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.SelectionItemPattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
                         AttachPostInclude(res, hwnd, p);
                         return res;
                     }
@@ -1945,14 +1926,39 @@ namespace OpenComputerUse
                 int cy = cached.ScreenY + cached.ScreenH / 2;
                 res = (Dictionary<string, object>)CmdClick(new Dictionary<string, object>
                 {
-                    {"coordinate", new object[] { cx, cy }},
-                    {"raw", true},
-                    {"moveMs", GetInt(p, "moveMs", 70)},
+                    {"coordinate", new object[] { cx, cy }}, {"raw", true}, {"moveMs", GetInt(p, "moveMs", -1)},
                     {"label", string.IsNullOrEmpty(cached.Name) ? ("Click " + cached.Role) : ("Click: " + cached.Name)},
                     {"modifiers", p.ContainsKey("modifiers") ? p["modifiers"] : null}
                 }, button, count, false);
                 res["element_index"] = cached.Index;
                 res["name"] = cached.Name;
+                AttachPostInclude(res, hwnd, p);
+                return res;
+            }
+
+            // Coordinate click: try background Win32 PostMessage for non-Chromium native windows when background=true
+            double[] coord = GetDoubleArray(p, "coordinate");
+            string cls = GetWindowClassName(hwnd);
+            if (background && coord != null && coord.Length == 2 && count == 1 && !cls.StartsWith("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase))
+            {
+                var pt = FrameToPhysical(coord[0], coord[1], true, GetBool(p, "raw", false));
+                var clientPt = new NativeMethods.POINT { X = pt.X, Y = pt.Y };
+                NativeMethods.ScreenToClient(hwnd, ref clientPt);
+                IntPtr child = NativeMethods.ChildWindowFromPointEx(hwnd, clientPt, NativeMethods.CWP_SKIPINVISIBLE | NativeMethods.CWP_SKIPDISABLED);
+                IntPtr target = (child != IntPtr.Zero) ? child : hwnd;
+                if (target != hwnd)
+                {
+                    clientPt = new NativeMethods.POINT { X = pt.X, Y = pt.Y };
+                    NativeMethods.ScreenToClient(target, ref clientPt);
+                }
+                IntPtr lp = MakeLParam(clientPt.X, clientPt.Y);
+                uint downMsg = button == "right" ? NativeMethods.WM_RBUTTONDOWN : NativeMethods.WM_LBUTTONDOWN;
+                uint upMsg = button == "right" ? NativeMethods.WM_RBUTTONUP : NativeMethods.WM_LBUTTONUP;
+                DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), pt.X, pt.Y, 0f, "Click (bg)", true);
+                NativeMethods.PostMessage(target, downMsg, new IntPtr(1), lp);
+                Thread.Sleep(15);
+                NativeMethods.PostMessage(target, upMsg, IntPtr.Zero, lp);
+                res = new Dictionary<string, object> { {"clicked", true}, {"method", "PostMessage"}, {"background", true}, {"physical", new[] { pt.X, pt.Y }} };
                 AttachPostInclude(res, hwnd, p);
                 return res;
             }
@@ -1968,10 +1974,10 @@ namespace OpenComputerUse
             IntPtr hwnd = GetHwnd(p);
             string text = GetString(p, "text", "");
             bool replace = GetBool(p, "replace", false);
+            bool background = GetBool(p, "background", true);
             bool autoFindInput = GetBool(p, "autoFindInput", true);
             var cached = ResolveCachedElement(hwnd, p);
 
-            // Auto-locate editable input box inside the app window if user didn't specify element_index/element_name
             if (cached == null && autoFindInput && !string.Equals(GetString(p, "target", ""), "focused", StringComparison.OrdinalIgnoreCase))
             {
                 if (_axCache.Count == 0 || (_appFrame != null && _appFrame.Hwnd != hwnd))
@@ -1983,26 +1989,25 @@ namespace OpenComputerUse
             Dictionary<string, object> res;
             if (cached != null)
             {
+                // Background-first UIA ValuePattern (zero focus steal!)
                 object pat;
-                if (replace && cached.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
+                if (background && cached.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
                 {
                     var vp = (ValuePattern)pat;
                     if (!vp.Current.IsReadOnly)
                     {
-                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, "Input: " + cached.Name, true);
-                        vp.SetValue(text);
-                        res = new Dictionary<string, object> { {"typed", text.Length}, {"method", "ValuePattern"}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        string nextVal = replace ? text : ((vp.Current.Value ?? "") + text);
+                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Input: " + cached.Name, true);
+                        vp.SetValue(nextVal);
+                        res = new Dictionary<string, object> { {"typed", text.Length}, {"method", "UIA.ValuePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
                         AttachPostInclude(res, hwnd, p);
                         return res;
                     }
                 }
-                CmdAppClick(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"element_index", cached.Index} });
+                CmdAppClick(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"element_index", cached.Index}, {"background", false} });
                 Thread.Sleep(25);
             }
-            else
-            {
-                FocusHwnd(hwnd);
-            }
+            else FocusHwnd(hwnd);
 
             if (replace)
             {
@@ -2029,6 +2034,31 @@ namespace OpenComputerUse
         private static object CmdAppScroll(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
+            bool background = GetBool(p, "background", true);
+            string dir = GetString(p, "direction", "down").ToLowerInvariant();
+            int amount = GetInt(p, "amount", 3);
+
+            // Background-first WM_MOUSEWHEEL / WM_MOUSEHWHEEL works cleanly without stealing window focus!
+            if (background)
+            {
+                var rect = GetWindowBounds(hwnd);
+                double[] coord = GetDoubleArray(p, "coordinate");
+                Point pt = (coord != null && coord.Length == 2)
+                    ? FrameToPhysical(coord[0], coord[1], true, GetBool(p, "raw", false))
+                    : new Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
+
+                int sign = (dir == "up" || dir == "right") ? 1 : -1;
+                short delta = (short)(sign * 120 * Math.Max(1, amount));
+                uint msg = (dir == "left" || dir == "right") ? NativeMethods.WM_MOUSEHWHEEL : NativeMethods.WM_MOUSEWHEEL;
+                IntPtr wp = new IntPtr((delta << 16) & unchecked((int)0xFFFF0000));
+                IntPtr lp = MakeLParam(pt.X, pt.Y);
+                DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), pt.X, pt.Y, 0f, "Scroll (bg)", false);
+                NativeMethods.PostMessage(hwnd, msg, wp, lp);
+                var bgRes = new Dictionary<string, object> { {"scrolled", true}, {"method", "PostMessage"}, {"background", true}, {"direction", dir}, {"amount", amount} };
+                AttachPostInclude(bgRes, hwnd, p);
+                return bgRes;
+            }
+
             FocusHwnd(hwnd);
             var res = (Dictionary<string, object>)CmdScroll(p, true);
             AttachPostInclude(res, hwnd, p);
@@ -2050,7 +2080,6 @@ namespace OpenComputerUse
             string pathStr = GetString(p, "path", GetString(p, "item", ""));
             if (string.IsNullOrWhiteSpace(pathStr)) throw new ArgumentException("path (e.g. 'File > Save') is required");
             var segments = pathStr.Split(new[] { '>', '/' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToArray();
-            FocusHwnd(hwnd);
 
             var root = AutomationElement.FromHandle(hwnd);
             AutomationElement currentScope = root;
@@ -2075,6 +2104,7 @@ namespace OpenComputerUse
                 }
                 else
                 {
+                    FocusHwnd(hwnd);
                     var br = found.Current.BoundingRectangle;
                     CmdClick(new Dictionary<string, object> { {"coordinate", new object[] { br.Left + br.Width / 2, br.Top + br.Height / 2 }}, {"raw", true} }, "left", 1, false);
                     Thread.Sleep(80);

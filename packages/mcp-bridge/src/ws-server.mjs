@@ -149,7 +149,7 @@ export class LocalWsServer extends EventEmitter {
     return new Promise((resolve, reject) => {
       this.server = http.createServer((_req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ service: 'open-computer-use-ws-bridge', clients: this.clients.size }));
+        res.end(JSON.stringify({ service: 'antigravity-computer-use-ws-bridge', clients: this.clients.size }));
       });
 
       this.server.on('upgrade', (req, socket) => {

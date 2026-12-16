@@ -1,10 +1,10 @@
 {
-  "name": "@open-computer-use/mcp-bridge",
-  "version": "0.1.0",
+  "name": "@antigravity-computer-use/mcp-server",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Zero-dependency Unified MCP Server (stdio + HTTP), REST API, and Local WebSocket Bridge for Open Computer Use",
+  "description": "Zero-dependency MCP Server and Local WebSocket Bridge deeply adapted for Antigravity",
   "bin": {
-    "open-computer-use": "./src/server.mjs"
+    "antigravity-computer-use": "./src/server.mjs"
   },
   "scripts": {
     "start": "node ./src/server.mjs --daemon",

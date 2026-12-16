@@ -1,142 +1,54 @@
-# Open Computer Use — 独立桌面 + 无需登录浏览器 Computer Use 套件
+# Antigravity Computer Use (`antigravity-computer-use`)
 
-一套**完全独立、无需任何云端账号登录、零第三方 NPM 依赖、可集成到任意 AI 平台**的高性能 Computer Use 套件（Windows 原生桌面控制引擎 + Chrome/Edge 无需登录 MV3 浏览器扩展 + 统一 MCP / HTTP / WebSocket Bridge）。
+为 **Antigravity** 深度定制的高性能桌面 + 免登录浏览器 Computer Use 套件（Windows 原生桌面引擎 + 无需登录 Chrome/Edge MV3 扩展 + Antigravity MCP Server）。
 
-设计基于对 Claude Desktop Computer Use (`19.28495.1.0`) 与 Claude Browser Extension (`1.0.112`) 的只读架构逆向研究（详见 [`docs/research/01-claude-computer-use-analysis.md`](./docs/research/01-claude-computer-use-analysis.md)），采用 **100% Clean-Room 独立开源实现**，不含任何闭源二进制文件，可直接推送到任意公开/私有 Git 仓库。
-
----
-
-## 核心特性（对齐 Claude Computer Use 的丝滑体验）
-
-1. **无需登录的 Chrome / Edge MV3 浏览器扩展** (`packages/browser-extension`)
-   - 直接操控你正在使用的真实浏览器（完整保留现有登录态、Cookie 与扩展，无需启动无头浏览器或重启加调试端口）。
-   - **完全本地连接** (`ws://127.0.0.1:18792`)，零登录、零云端账号、零 OAuth、支持 Chrome / Edge / Brave / Arc。
-   - 基于 `chrome.debugger` (CDP) + `Emulation.setFocusEmulationEnabled`，支持后台标签页无干扰操作。
-   - **语义 `ref_N` + 视觉坐标混合寻址**：`read_page` / `find` / `form_input`（原生 setter 兼容 React/Vue 受控组件）/ `browser_computer`（同时支持 `[x, y]` 与 `ref_N`）。
-   - **视觉反馈层**：发光边框 + 贝塞尔平滑移动幽灵光标 + 点击波纹 + 底部一键「Stop」急停条；截图前自动隐藏，确保给模型的截图 100% 干净。
-   - **Tab Group 隔离**：新建标签页自动归类到独立 `Agent` 标签页组。
-
-2. **毫秒级 Windows 原生桌面控制引擎** (`packages/desktop-mcp`)
-   - 使用 Windows 内置 `.NET csc.exe` 编译为常驻原生进程（`win-agent-helper.exe`），零冷启动延迟。
-   - **Per-Monitor-V2 DPI 感知**：高分屏（125%/150%/200%）和多显示器坐标零偏移。
-   - **双模式控制**：
-     - 全屏模式 (`screenshot`, `zoom`, `left_click`, `type`, `key`, `scroll`, `left_click_drag`, `computer_batch` 等)
-     - 应用/窗口作用域模式 (`app_list_windows`, `app_screenshot`, `app_zoom`, `app_ax_find`, `app_read_element`, `app_click`, `app_type`, `app_batch` 等，基于 `PrintWindow` + Windows UIAutomation)
-   - **统一坐标帧 + 无损局部放大 `zoom`**：从全分辨率缓存裁剪局部清晰画面，但点击坐标始终保持在原全屏坐标帧，模型永不换算出错。
-   - **原生 Unicode 输入**：Win32 `KEYEVENTF_UNICODE` 完整支持中文、Emoji 与符号，不受输入法干扰。
-
-3. **53 个统一工具 + 单回合批处理 + 全平台即插即用** (`packages/mcp-bridge`)
-   - 支持 `computer_batch`、`app_batch`、`browser_batch`，一次工具调用执行多步操作。
-   - **零外部依赖**（纯 Node.js 内置模块，内置 RFC-6455 WebSocket 服务端 + MCP `stdio` + MCP `Streamable HTTP` + REST API）。
-   - **多客户端无缝共享**：若已启动后台 Daemon，后续接入的多个 MCP `stdio` 客户端自动透明代理到同一个浏览器连接，无端口冲突。
+100% Clean-Room 独立实现，零第三方 NPM 依赖，**零 `claude` 字样残留**，无需任何云端账号登录，采用 **Antigravity 宇宙靛蓝-青紫极光主题色（Indigo `#6366F1` → Violet `#8B5CF6` → Cyan `#38BDF8`）**，并针对 Gemini 严格 JSON Schema 校验与 Antigravity MCP 协议做了深度适配。
 
 ---
 
-## 实测性能基准（2560×1080 显示器）
+## 核心能力（60 个统一工具）
 
-| 操作 | 实测耗时 | 说明 |
-|---|---|---|
-| 原生助手编译 (`csc.exe`) | ~790ms | 首次自动编译，后续复用 |
-| 常驻原生引擎启动 | ~86ms | 进程常驻，后续调用无冷启动 |
-| 全屏截图 (2560×1080 → 1280×540 JPEG) | **~75ms** | 精确 2.000× 缩放坐标帧 |
-| 无损局部放大 (`zoom` 600×400 PNG) | **~6ms** | 直接从全分辨率内存缓存裁剪 |
-| 窗口枚举 (`app_list_windows`) | **~18ms** | 自动过滤 DWM Cloaked 不可见窗口 |
-| 单窗口截图 (`app_screenshot`) | **~70ms** | `PrintWindow(PW_RENDERFULLCONTENT)` |
-| UIAutomation 控件树查询 (`app_ax_find`) | **~100ms** | 返回 `element_index` 与窗口相对坐标 |
+### 1. Windows 原生桌面控制引擎 (`packages/desktop-mcp`)
+- **常驻原生引擎** (`agy-desktop-helper.exe`)：系统内置 `.NET csc.exe` 编译（~150ms），零冷启动。
+- **Antigravity 极光视觉反馈**：原生 Win32 分层穿透窗口 + `WDA_EXCLUDEFROMCAPTURE`（**截屏 0 污染、鼠标 0 拦截**），提供屏幕/应用边缘靛蓝-青紫呼吸光效、点击涟漪、底部悬浮 `Stop (Esc)` 急停条与全局 `Esc` 中断。
+- **Fitts 定律仿生虚拟鼠标**：五次平滑曲线 + 自然弧线 + 微过冲收敛 + 速度倾斜（`lean`），配合 `CollisionWatch`（检测用户手动移鼠标自动让权）和 `verifyPixels`（点击前像素变化防误点校验）。
+- **全屏 & 应用作用域双模式**：
+  - 全屏模式：`screenshot`、`zoom`（无损局部放大且保持原坐标帧）、键鼠/拖拽/滚轮、原生 `KEYEVENTF_UNICODE` 中文/Emoji 输入、`computer_batch`、多显示器与剪贴板。
+  - 应用模式（后台优先）：`app_list_windows`、`app_screenshot(include: "both")`、`app_ax_find`、`app_focused_control`、`app_click` / `app_type`（自动定位输入框 + UIA Pattern / `PostMessage` 后台优先）/ `app_scroll`（后台 `WM_MOUSEWHEEL`）/ `app_menu` / `app_batch`。
 
----
+### 2. 无需登录 Chrome / Edge MV3 浏览器扩展 (`packages/browser-extension`)
+- **零登录本地连接**：直接通过 `ws://127.0.0.1:18792` 自动重连，复用用户真实浏览器登录态与 Cookie。
+- **蓝色 `Antigravity` 标签页分组 + 真后台并发**：
+  - `tabs_context_mcp({ createIfEmpty: true })` 自动创建蓝色 `Antigravity` 分组（工作中显示 `✦ Antigravity`），分组内弹出新标签自动归组；
+  - 新建标签默认 `active: false` + `autoDiscardable: false`，用户在其他标签页正常工作**互不干扰、绝不抢焦点**；
+  - 后台截图采用 `fromSurface: true` + Compositor 自动唤醒机制，后台操作零 rAF 阻塞；切入分组标签即可见极光发光边框与 Fitts 定律平滑虚拟鼠标。
+- **完整工具链**：`read_page`（支持 Shadow DOM 与 `allFrames` 跨域 iframe）、`find`、`form_input`（自动穿透 `<label>` 且兼容 React/Vue 受控组件）、`get_page_text`、`browser_computer`（18 动作，支持坐标与 `ref_N` 双寻址）、`browser_batch`、`javascript_tool`、`file_upload`、`upload_image`、`gif_creator`、`read_console_messages`、`read_network_requests`、`read_downloads`、`handle_dialog`。
 
-## 快速开始
-
-### 1. 构建原生桌面助手（Windows）
-
-```powershell
-npm run build
-```
-
-### 2. 加载「无需登录」浏览器扩展（Chrome / Edge / Brave）
-
-1. 打开浏览器扩展管理页：`chrome://extensions` 或 `edge://extensions`
-2. 开启右上角 **开发者模式 (Developer mode)**
-3. 点击 **加载已解压的扩展程序 (Load unpacked)**，选择本仓库下的：
-   `packages/browser-extension`
-4. 完成！**无需登录任何账号**。当 Bridge 运行时，扩展图标会亮起绿色 `ON` 徽标。
-
-### 3. 接入任意平台
-
-#### 方式 A：MCP `stdio`（推荐 — Antigravity / Cursor / Claude Code / Windsurf / Cline）
-
-在你的 MCP 配置文件中加入：
-
-```json
-{
-  "mcpServers": {
-    "open-computer-use": {
-      "command": "node",
-      "args": ["d:/projects/claude-computer-use/packages/mcp-bridge/src/server.mjs", "--stdio"]
-    }
-  }
-}
-```
-
-> 开箱即用：若后台未运行 Daemon，MCP Server 会自动在 `ws://127.0.0.1:18792` 启动浏览器桥接；若已运行 Daemon，则自动透明复用！
-
-#### 方式 B：常驻 Daemon 模式（MCP Streamable HTTP + 通用 REST API）
-
-```powershell
-npm run daemon
-```
-
-启动后即可通过以下端点接入任意语言/Agent 框架（OpenAI Agents / LangChain / AutoGen / Python / Go 等）：
-- Browser Extension WebSocket Bridge: `ws://127.0.0.1:18792`
-- MCP Streamable HTTP: `POST http://127.0.0.1:18793/mcp`
-- 通用 REST API:
-  - `GET  http://127.0.0.1:18793/health`
-  - `GET  http://127.0.0.1:18793/api/tools`
-  - `POST http://127.0.0.1:18793/api/tool` (`{ "tool": "screenshot", "params": {} }`)
-
-#### 方式 C：Node.js / TypeScript SDK
-
-```js
-import { OpenComputerUseClient } from './packages/mcp-bridge/src/client-sdk.mjs';
-
-const cu = new OpenComputerUseClient();
-const tabs = await cu.call('tabs_context_mcp');
-const tree = await cu.call('read_page', { filter: 'interactive' });
-await cu.call('browser_batch', {
-  steps: [
-    { name: 'form_input', input: { ref: 'ref_1', value: 'hello world' } },
-    { name: 'browser_computer', input: { action: 'key', text: 'Enter' } },
-    { name: 'browser_computer', input: { action: 'screenshot' } }
-  ]
-});
-```
+### 3. 已自动接入当前 Antigravity
+- MCP 配置已写入 `C:\Users\Jawon\.gemini\config\mcp_config.json`（Server 名：`antigravity-computer-use`）。
+- 配套 Skill 已写入 `C:\Users\Jawon\.gemini\config\skills\antigravity-computer-use\SKILL.md`（同步保存在本仓库 `.agents/skills/antigravity-computer-use/SKILL.md`）。
 
 ---
 
-## 运行自检测试
+## 实测结果
 
-```powershell
-npm test
-```
+| 场景 | 实测耗时 / 结果 |
+|---|---|
+| 60 个 MCP 工具 Gemini Schema 严格校验 | **60/60 全部通过** |
+| 全屏极光光效 + 2560×1080 → 1280×540 截图 | **~107ms**（无损 `zoom` **~8ms**） |
+| 真实记事本自动化（启动 + 树图同返 + 自动定位输入框输入中文/Emoji + 后台滚动） | **全部通过** |
+| 真实 Microsoft Edge 159 加载扩展免登录连接 + 创建蓝色 `Antigravity` 分组（用户标签保持 `active=true`） | **全部通过** |
+| 后台标签导航 + `read_page` + 6 步 `browser_batch`（3 表单项 + CDP 点击 + 后台截图 + `zoom`）+ Console 捕获 | 导航 **175ms**，`read_page` **11ms**，6 步批处理 **654ms** |
 
-## 目录结构
+---
 
-```text
-├── docs/
-│   ├── research/01-claude-computer-use-analysis.md   # Claude 架构逆向研究报告
-│   ├── architecture/01-system-architecture.md        # Clean-Room 架构设计规范
-│   └── PROGRESS.md                                   # 阶段进展记录
-├── scripts/
-│   ├── research-inspect.mjs                          # Claude Desktop & 扩展结构分析脚本
-│   ├── analyze-architecture.mjs                      # @ant/claude-native 与构建块分析
-│   ├── analyze-tools-and-protocols.mjs               # 工具集与坐标帧分析
-│   ├── analyze-extension-and-scaling.mjs             # CDP 命令、无障碍树与视觉层分析
-│   ├── generate-extension-icons.mjs                  # 扩展图标生成脚本
-│   ├── test-desktop-engine.mjs                       # 桌面原生引擎基准测试
-│   └── test-e2e-bridge.mjs                           # 全链路 MCP + HTTP + WS 端到端测试
-└── packages/
-    ├── desktop-mcp/                                  # Windows 原生 Win32/UIA 桌面引擎
-    ├── browser-extension/                            # 无需登录 Chrome/Edge MV3 扩展
-    └── mcp-bridge/                                   # 零依赖统一 MCP + HTTP + WS Bridge
-```
+## 日常使用
+
+1. **在你的 Chrome / Edge 中加载扩展（仅首次需操作一次）**：
+   - 打开 `edge://extensions` 或 `chrome://extensions` → 开启「开发者模式」→ 点击「加载已解压的扩展程序」→ 选择 `d:\projects\claude-computer-use\packages\browser-extension`。
+2. **重启或刷新 Antigravity MCP Servers**：在 Antigravity 中点击 `... > MCP Servers` 即可看到 `antigravity-computer-use`（60 个工具）已就绪。
+3. **运行全量测试**：
+   ```powershell
+   npm test
+   node scripts/test-real-edge-extension.mjs
+   ```

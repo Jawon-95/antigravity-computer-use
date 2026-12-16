@@ -5,15 +5,15 @@ import { BridgeHub } from './bridge-hub.mjs';
 import { ALL_TOOLS, formatMcpToolResult } from './tool-registry.mjs';
 
 const SERVER_INFO = {
-  name: 'open-computer-use',
-  version: '0.1.0',
+  name: 'antigravity-computer-use',
+  version: '1.0.0',
 };
 
 function parseArgs(argv) {
   const args = {
     mode: 'stdio',
-    wsPort: Number(process.env.OCU_WS_PORT || 18792),
-    httpPort: Number(process.env.OCU_HTTP_PORT || 18793),
+    wsPort: Number(process.env.AGY_CU_WS_PORT || 18792),
+    httpPort: Number(process.env.AGY_CU_HTTP_PORT || 18793),
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -184,7 +184,7 @@ async function main() {
   if (args.mode === 'daemon') {
     await hub.start({ allowProxyFallback: false });
     await startHttpServer(hub, args.httpPort);
-    console.log(`[open-computer-use] Daemon running:`);
+    console.log(`[antigravity-computer-use] Daemon running:`);
     console.log(`  - Browser Extension WebSocket Bridge : ws://127.0.0.1:${args.wsPort}`);
     console.log(`  - MCP Streamable HTTP Endpoint       : http://127.0.0.1:${args.httpPort}/mcp`);
     console.log(`  - Universal REST API                 : http://127.0.0.1:${args.httpPort}/api/tool`);
@@ -222,6 +222,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`[open-computer-use] Fatal error:`, err);
+  console.error(`[antigravity-computer-use] Fatal error:`, err);
   process.exit(1);
 });

@@ -40,11 +40,11 @@ function createIconPng(size) {
       const dist = Math.hypot(dx, dy);
 
       if (dist <= radius) {
-        // Warm terracotta / orange gradient circle with crisp white cursor-dot center
+        // Antigravity Cosmic Aurora: Electric Indigo (#6366F1) -> Luminous Cyan (#38BDF8)
         const t = (x + y) / (2 * size);
-        let r = Math.round(217 + t * 25);
-        let g = Math.round(119 + t * 25);
-        let b = Math.round(87 - t * 20);
+        let r = Math.round(99 + t * (56 - 99));
+        let g = Math.round(102 + t * (189 - 102));
+        let b = Math.round(241 + t * (248 - 241));
         let a = 255;
 
         if (dist <= innerR && dist >= innerR * 0.42) {
