@@ -39,11 +39,41 @@ function getTabState(tabId) {
       downloads: [],
       downloadsByGuid: new Map(),
       dialog: null,
+      dialogWaiters: new Set(),
       lastShot: null,
     };
     tabState.set(tabId, st);
   }
   return st;
+}
+
+function cdpRaceDialog(tabId, method, params = {}) {
+  const st = getTabState(tabId);
+  if (st.dialog) return Promise.resolve({ __dialogOpen: st.dialog });
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onDialog = (dlg) => {
+      if (settled) return;
+      settled = true;
+      st.dialogWaiters.delete(onDialog);
+      resolve({ __dialogOpen: dlg });
+    };
+    st.dialogWaiters.add(onDialog);
+    cdp(tabId, method, params).then(
+      (res) => {
+        if (settled) return;
+        settled = true;
+        st.dialogWaiters.delete(onDialog);
+        resolve(res);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        st.dialogWaiters.delete(onDialog);
+        reject(err);
+      }
+    );
+  });
 }
 
 async function loadConfig() {
@@ -275,6 +305,10 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     }
   } else if (method === 'Page.javascriptDialogOpening') {
     st.dialog = { type: params.type, message: params.message, defaultPrompt: params.defaultPrompt, url: params.url };
+    for (const fn of [...st.dialogWaiters]) {
+      try { fn(st.dialog); } catch {}
+    }
+    st.dialogWaiters.clear();
   } else if (method === 'Page.javascriptDialogClosed') {
     st.dialog = null;
   }
@@ -427,10 +461,15 @@ async function cdp(tabId, method, params = {}) {
 }
 
 async function ensureContentScripts(tabId, allFrames = false) {
+  const extId = chrome.runtime.id;
   try {
     const res = await chrome.scripting.executeScript({
       target: { tabId },
-      func: () => Boolean(window.__agyBridge && window.__agyVisualIndicator),
+      func: (expectedExtId) => Boolean(
+        window.__agyBridge && window.__agyBridgeVersion === '2.0' &&
+        window.__agyVisualIndicator && window.__agyVisualIndicatorExtId === expectedExtId
+      ),
+      args: [extId],
     });
     if (!allFrames && res && res[0] && res[0].result) return;
   } catch {}
@@ -700,7 +739,7 @@ async function resolvePoint(tabId, params) {
     });
     const info = res?.[0]?.result;
     if (!info || info.error) throw new Error(info?.error || `Failed to resolve ref '${params.ref}'`);
-    return { x: info.x, y: info.y, label: info.name || info.role || params.ref };
+    return { x: info.x, y: info.y, label: info.name || info.role || params.ref, covered: info.covered };
   }
   if (Array.isArray(params.coordinate) && params.coordinate.length === 2) {
     const st = getTabState(tabId);
@@ -735,13 +774,13 @@ async function handleToolCall(tool, params) {
 
       const agentTabs = tabs
         .filter((t) => agentGroupId !== null && t.groupId === agentGroupId)
-        .map((t) => ({ tabId: t.id, title: t.title, url: t.url, active: t.active, attached: !!tabState.get(t.id)?.attached }));
+        .map((t) => ({ tabId: t.id, title: t.title || '', url: t.url || t.pendingUrl || '', active: t.active, attached: !!tabState.get(t.id)?.attached }));
 
       return {
         agentGroupId, agentTabId, agentTabs,
         groups: groups.map((g) => ({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed })),
         tabs: tabs.map((t) => ({
-          tabId: t.id, windowId: t.windowId, title: t.title, url: t.url,
+          tabId: t.id, windowId: t.windowId, title: t.title || '', url: t.url || t.pendingUrl || '',
           active: t.active, groupId: t.groupId, inAgentGroup: agentGroupId !== null && t.groupId === agentGroupId,
           attached: !!tabState.get(t.id)?.attached,
         })),
@@ -771,27 +810,40 @@ async function handleToolCall(tool, params) {
       const url = String(params.url || '').trim();
       if (!url) throw new Error('url is required');
 
+      const prevTab = await chrome.tabs.get(tabId).catch(() => null);
+      let isHashOnly = false;
+
       if (url === 'back') await chrome.tabs.goBack(tabId);
       else if (url === 'forward') await chrome.tabs.goForward(tabId);
       else if (url === 'reload') await chrome.tabs.reload(tabId);
       else {
         const normalized = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) ? url : `https://${url}`;
+        if (prevTab?.url) {
+          const stripHash = (u) => u.split('#')[0];
+          if (stripHash(prevTab.url) === stripHash(normalized) && normalized.includes('#')) {
+            isHashOnly = true;
+          }
+        }
         await chrome.tabs.update(tabId, { url: normalized });
       }
 
-      await new Promise((resolve) => {
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          chrome.tabs.onUpdated.removeListener(onUpd);
-          resolve();
-        };
-        const onUpd = (id, info) => { if (id === tabId && info.status === 'complete') finish(); };
-        chrome.tabs.onUpdated.addListener(onUpd);
-        setTimeout(finish, params.timeoutMs || 15000);
-      });
-      await sleep(120);
+      if (isHashOnly) {
+        await sleep(160);
+      } else {
+        await new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            chrome.tabs.onUpdated.removeListener(onUpd);
+            resolve();
+          };
+          const onUpd = (id, info) => { if (id === tabId && info.status === 'complete') finish(); };
+          chrome.tabs.onUpdated.addListener(onUpd);
+          setTimeout(finish, params.timeoutMs || 15000);
+        });
+        await sleep(120);
+      }
       await ensureContentScripts(tabId).catch(() => {});
       await sendIndicator(tabId, { type: 'AGY_SHOW_INDICATOR', status: 'Ready' });
       const updated = await chrome.tabs.get(tabId);
@@ -820,7 +872,8 @@ async function handleToolCall(tool, params) {
           mode: params.mode || (params.diff ? 'diff' : 'full'),
           find: params.find || '',
           compact: params.compact !== false,
-          depth: params.depth ?? 15,
+          viewportOnly: typeof params.viewportOnly === 'boolean' ? params.viewportOnly : undefined,
+          depth: params.depth ?? 18,
           maxChars: params.max_chars ?? params.maxChars ?? 45000,
           refId: params.ref_id ?? params.refId,
           includeBounds: !!params.includeBounds,
@@ -889,9 +942,16 @@ async function handleToolCall(tool, params) {
           label: `Submit: ${submitPt.label}`, click: true,
         });
         await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: submitPt.x, y: submitPt.y });
-        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: submitPt.x, y: submitPt.y, button: 'left', clickCount: 1 });
-        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: submitPt.x, y: submitPt.y, button: 'left', clickCount: 1 });
+        const pr1 = await cdpRaceDialog(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: submitPt.x, y: submitPt.y, button: 'left', clickCount: 1 });
+        let dialogOpen = pr1?.__dialogOpen || null;
+        if (!dialogOpen) {
+          const pr2 = await cdpRaceDialog(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: submitPt.x, y: submitPt.y, button: 'left', clickCount: 1 });
+          dialogOpen = pr2?.__dialogOpen || null;
+        }
         out = { ...out, submitted: params.submit };
+        if (dialogOpen) {
+          return { tabId, ...out, dialogOpen, hint: 'A JS dialog opened. Call handle_dialog to accept or dismiss.' };
+        }
       }
 
       const wantDiff = params.returnDiff === true || (params.submit && params.returnDiff !== false);
@@ -1119,11 +1179,20 @@ async function handleBrowserComputer(params) {
       label: pt.label ? `Click: ${pt.label}` : action, click: true,
     });
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y, modifiers });
+    let dialogOpen = null;
     for (let c = 1; c <= clickCount; c++) {
-      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button, clickCount: c, modifiers });
-      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button, clickCount: c, modifiers });
+      const r1 = await cdpRaceDialog(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button, clickCount: c, modifiers });
+      if (r1?.__dialogOpen) { dialogOpen = r1.__dialogOpen; break; }
+      const r2 = await cdpRaceDialog(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button, clickCount: c, modifiers });
+      if (r2?.__dialogOpen) { dialogOpen = r2.__dialogOpen; break; }
     }
     const clickOut = { tabId, clicked: true, action, x: pt.x, y: pt.y };
+    if (pt.covered) clickOut.coveredWarning = true;
+    if (dialogOpen) {
+      clickOut.dialogOpen = dialogOpen;
+      clickOut.hint = 'A JS dialog opened. Call handle_dialog to accept or dismiss.';
+      return clickOut;
+    }
     if (params.returnDiff) {
       const diffRes = await capturePageDiff(tabId, { settleMs: params.settleMs ?? 250 });
       if (diffRes) Object.assign(clickOut, diffRes);

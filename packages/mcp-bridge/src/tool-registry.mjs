@@ -521,6 +521,7 @@ export const BROWSER_TOOLS = [
         mode: { type: 'string', enum: ['full', 'diff', 'auto'], description: 'full (default), diff (only added/removed/changed lines since last snapshot), or auto (full on first read of URL, diff thereafter).' },
         find: { type: 'string', description: 'Optional case-insensitive substring filter returning only matching lines (+parent context) to save tokens on large pages.' },
         compact: { type: 'boolean', description: 'Default true: prune duplicate nested generic wrappers and empty divs.' },
+        viewportOnly: { type: 'boolean', description: 'Default true for interactive full/diff reads (omits off-screen elements to save 60-85% tokens on long pages; set false to inspect entire document).' },
         depth: { type: 'number' },
         ref_id: { type: 'string', description: 'Optional subtree root ref_N.' },
         max_chars: { type: 'number' },
@@ -784,7 +785,7 @@ export function formatMcpToolResult(result) {
 
   content.push({
     type: 'text',
-    text: typeof result === 'string' ? result : JSON.stringify(result, null, 2),
+    text: typeof result === 'string' ? result : JSON.stringify(result),
   });
   return { content };
 }

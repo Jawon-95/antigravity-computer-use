@@ -196,8 +196,9 @@ async function main() {
 
   // MCP stdio mode (auto-hosts WS + HTTP if port is free, or proxies to running daemon!)
   await hub.start({ allowProxyFallback: true });
+  let httpServer = null;
   if (hub.hostingWs) {
-    startHttpServer(hub, args.httpPort).catch(() => {});
+    httpServer = await startHttpServer(hub, args.httpPort).catch(() => null);
   }
 
   const rl = readline.createInterface({ input: process.stdin });
@@ -216,6 +217,7 @@ async function main() {
   });
 
   rl.on('close', async () => {
+    if (httpServer) { try { httpServer.close(); } catch {} }
     await hub.stop();
     process.exit(0);
   });

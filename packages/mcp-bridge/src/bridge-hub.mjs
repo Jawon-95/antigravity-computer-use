@@ -20,21 +20,30 @@ export class BridgeHub {
   }
 
   async start({ allowProxyFallback = true } = {}) {
-    try {
-      await this.wsServer.listen(this.wsPort, '127.0.0.1');
-      this.hostingWs = true;
-      this.proxyMode = false;
-      this._wireWsServer();
-    } catch (err) {
-      if (err.code === 'EADDRINUSE' && allowProxyFallback) {
-        // Another daemon/instance already hosts the WebSocket bridge on wsPort.
-        // Forward browser tool calls transparently to its HTTP API!
-        this.hostingWs = false;
-        this.proxyMode = true;
-      } else {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await this.wsServer.listen(this.wsPort, '127.0.0.1');
+        this.hostingWs = true;
+        this.proxyMode = false;
+        this._wireWsServer();
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (err.code === 'EADDRINUSE' && allowProxyFallback) {
+          // Wait briefly on first attempts in case a previous MCP stdio process is exiting
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 180));
+            continue;
+          }
+          this.hostingWs = false;
+          this.proxyMode = true;
+          return;
+        }
         throw err;
       }
     }
+    throw lastErr;
   }
 
   _wireWsServer() {
@@ -162,7 +171,20 @@ export class BridgeHub {
 
   async callBrowserTool(tool, params = {}, timeoutMs = 45000) {
     if (this.proxyMode) {
-      return this._proxyToHttpDaemon(tool, params);
+      try {
+        return await this._proxyToHttpDaemon(tool, params);
+      } catch (err) {
+        // Self-healing: if the previous daemon/MCP exited (ECONNREFUSED), take over hosting wsPort!
+        if (err && (err.code === 'ECONNREFUSED' || /ECONNREFUSED/i.test(err.message || ''))) {
+          try {
+            await this.wsServer.listen(this.wsPort, '127.0.0.1');
+            this.hostingWs = true;
+            this.proxyMode = false;
+            this._wireWsServer();
+          } catch {}
+        }
+        if (this.proxyMode) throw err;
+      }
     }
 
     if (tool === 'list_connected_browsers') {

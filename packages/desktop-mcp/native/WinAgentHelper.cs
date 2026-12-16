@@ -488,7 +488,7 @@ namespace AntigravityComputerUse
                     NativeMethods.ShowWindow(h1, NativeMethods.SW_HIDE);
                     NativeMethods.ShowWindow(h2, NativeMethods.SW_HIDE);
 
-                    _timer = new System.Windows.Forms.Timer { Interval = 33 };
+                    _timer = new System.Windows.Forms.Timer { Interval = 45 };
                     _timer.Tick += (s, e) => OnTick();
                     _timer.Start();
                     ready.Set();
@@ -579,15 +579,31 @@ namespace AntigravityComputerUse
             return Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), r, g, bl);
         }
 
+        private static GraphicsPath CreateTeardropPill(RectangleF r, bool flipLeft)
+        {
+            var gp = new GraphicsPath();
+            float rTL = flipLeft ? 10f : 3f;
+            float rTR = flipLeft ? 3f : 10f;
+            float rBR = 10f;
+            float rBL = 10f;
+            gp.AddArc(r.X, r.Y, rTL * 2f, rTL * 2f, 180, 90);
+            gp.AddArc(r.Right - rTR * 2f, r.Y, rTR * 2f, rTR * 2f, 270, 90);
+            gp.AddArc(r.Right - rBR * 2f, r.Bottom - rBR * 2f, rBR * 2f, rBR * 2f, 0, 90);
+            gp.AddArc(r.X, r.Bottom - rBL * 2f, rBL * 2f, rBL * 2f, 90, 90);
+            gp.CloseFigure();
+            return gp;
+        }
+
         private static void OnTick()
         {
             if (_glowForm == null || _glowForm.IsDisposed) return;
 
-            bool vis; Rectangle bounds; int cx, cy; float lean; bool showCur; string lbl; int rx, ry; long rippleElapsed;
+            bool vis; Rectangle bounds; int cx, cy; float lean; bool showCur; string lbl; int rx, ry; long rippleElapsed; long idleElapsed;
             lock (LockObj)
             {
                 long now = Clock.ElapsedMilliseconds;
-                if (_visible && _idleAutoHideMs > 0 && (now - _lastActivityMs) > _idleAutoHideMs)
+                idleElapsed = now - _lastActivityMs;
+                if (_visible && _idleAutoHideMs > 0 && idleElapsed > _idleAutoHideMs)
                 {
                     _visible = false;
                     _showCursor = false;
@@ -619,7 +635,7 @@ namespace AntigravityComputerUse
             double pulse = 0.78 + 0.22 * Math.Sin(tSec * 2.4);
             double hueWave = 0.5 + 0.5 * Math.Sin(tSec * 1.3);
 
-            // Antigravity Aurora Palette: Electric Indigo (#6366F1) <-> Cosmic Violet (#8B5CF6) <-> Luminous Cyan (#38BDF8)
+            // Antigravity Aurora Palette for Edge Glow: Electric Indigo (#6366F1) <-> Cosmic Violet (#8B5CF6) <-> Luminous Cyan (#38BDF8)
             var cIndigo = Color.FromArgb(99, 102, 241);
             var cViolet = Color.FromArgb(139, 92, 246);
             var cCyan = Color.FromArgb(56, 189, 248);
@@ -628,6 +644,7 @@ namespace AntigravityComputerUse
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
 
                 int layers = 11;
@@ -649,69 +666,95 @@ namespace AntigravityComputerUse
                     }
                 }
 
-                // Luminous Cyan-Indigo Click Ripple Ring
-                if (rippleElapsed >= 0 && rippleElapsed < 480)
+                // Pixel-matched Claude 34px Expanding Click Ring (rgb(198,97,63), 650ms ease-out, scale 0.22 -> 1.0)
+                if (rippleElapsed >= 0 && rippleElapsed < 650)
                 {
-                    double rp = rippleElapsed / 480.0;
-                    double ease = 1.0 - Math.Pow(1.0 - rp, 3);
-                    float rad = (float)(6 + ease * 30);
-                    int rAlpha = (int)Math.Round((1.0 - rp) * 230);
+                    double rp = rippleElapsed / 650.0;
+                    double ease = 1.0 - Math.Pow(1.0 - rp, 2.5);
+                    float rad = (float)(17.0 * (0.22 + 0.78 * ease));
+                    int rAlpha = (int)Math.Round((1.0 - rp) * 242);
+                    int fillAlpha = (int)Math.Round((1.0 - rp) * 76);
                     float localRx = rx - bounds.X;
                     float localRy = ry - bounds.Y;
-                    using (var pen = new Pen(Color.FromArgb(rAlpha, 56, 189, 248), 3f))
-                    using (var br = new SolidBrush(Color.FromArgb(rAlpha / 4, 99, 102, 241)))
+                    using (var pen = new Pen(Color.FromArgb(rAlpha, 198, 97, 63), 3f))
+                    using (var br = new SolidBrush(Color.FromArgb(fillAlpha, 198, 97, 63)))
                     {
                         g.FillEllipse(br, localRx - rad, localRy - rad, rad * 2, rad * 2);
                         g.DrawEllipse(pen, localRx - rad, localRy - rad, rad * 2, rad * 2);
                     }
                 }
 
-                // Antigravity Aurora Virtual Cursor + Pill Label
+                // Pixel-matched Claude Virtual Cursor (18x18 -> 22x22, M2.2 1.6 L15.4 7.9 L9.5 9.8 L7.2 15.8 Z, #C6613F fill, 1.5px white stroke)
                 if (showCur)
                 {
                     float lx = cx - bounds.X;
                     float ly = cy - bounds.Y;
-                    if (lx >= -20 && ly >= -20 && lx <= bounds.Width + 20 && ly <= bounds.Height + 20)
+                    if (lx >= -24 && ly >= -24 && lx <= bounds.Width + 24 && ly <= bounds.Height + 24)
                     {
+                        bool resting = idleElapsed > 1400;
+                        float restScale = resting ? 0.8f : 1.0f;
+                        int fillAlpha = resting ? 140 : 255;
+
+                        // Exact Claude coordinates scaled by 22/18 with tip anchored dead-on (0,0)
+                        const float k = 22f / 18f;
+                        const float tipX = 2.2f * k;
+                        const float tipY = 1.6f * k;
+                        var arrow = new[]
+                        {
+                            new PointF(0f, 0f),
+                            new PointF(15.4f * k - tipX, 7.9f * k - tipY),
+                            new PointF(9.5f * k - tipX, 9.8f * k - tipY),
+                            new PointF(7.2f * k - tipX, 15.8f * k - tipY),
+                        };
+
                         var st = g.Save();
                         g.TranslateTransform(lx, ly);
                         if (Math.Abs(lean) > 0.1f) g.RotateTransform(lean);
-                        var arrow = new[]
+                        if (resting) g.ScaleTransform(restScale, restScale);
+
+                        using (var shadowBr = new SolidBrush(Color.FromArgb(72, 0, 0, 0)))
                         {
-                            new PointF(0, 0),
-                            new PointF(16.5f, 9.5f),
-                            new PointF(9.2f, 11.6f),
-                            new PointF(6.2f, 19.2f),
-                            new PointF(0, 0)
-                        };
-                        using (var shadowBr = new SolidBrush(Color.FromArgb(95, 15, 23, 42)))
-                        {
-                            var sh = arrow.Select(pt => new PointF(pt.X + 1.5f, pt.Y + 2f)).ToArray();
+                            var sh = arrow.Select(pt => new PointF(pt.X, pt.Y + 1.3f)).ToArray();
                             g.FillPolygon(shadowBr, sh);
                         }
-                        using (var fillBr = new LinearGradientBrush(new RectangleF(0, 0, 18, 20), Color.FromArgb(245, 99, 102, 241), Color.FromArgb(245, 56, 189, 248), 45f))
-                        using (var outlinePen = new Pen(Color.White, 1.8f) { LineJoin = LineJoin.Round })
+                        using (var fillBr = new SolidBrush(Color.FromArgb(fillAlpha, 198, 97, 63)))
+                        using (var outlinePen = new Pen(Color.White, 1.5f * k) { LineJoin = LineJoin.Round })
                         {
                             g.FillPolygon(fillBr, arrow);
                             g.DrawPolygon(outlinePen, arrow);
                         }
                         g.Restore(st);
 
-                        if (!string.IsNullOrEmpty(lbl))
+                        // Exact Claude Teardrop Action Label Pill (fades after 1000ms idle)
+                        if (!string.IsNullOrEmpty(lbl) && idleElapsed < 1200)
                         {
-                            using (var font = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+                            int lblAlpha = idleElapsed < 1000 ? 255 : (int)Math.Round(255.0 * (1200 - idleElapsed) / 200.0);
+                            if (lblAlpha > 8)
                             {
-                                var sz = g.MeasureString(lbl, font);
-                                float bx = Math.Min(bounds.Width - sz.Width - 20, lx + 20);
-                                float by = Math.Min(bounds.Height - sz.Height - 12, ly + 18);
-                                var pill = new RectangleF(bx, by, sz.Width + 12, sz.Height + 4);
-                                using (var bg = new SolidBrush(Color.FromArgb(230, 15, 18, 32)))
-                                using (var border = new Pen(Color.FromArgb(180, 56, 189, 248), 1f))
-                                using (var fg = new SolidBrush(Color.White))
+                                using (var font = new Font("Segoe UI", 9f, FontStyle.Regular))
+                                using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center })
                                 {
-                                    g.FillRectangle(bg, pill);
-                                    g.DrawRectangle(border, pill.X, pill.Y, pill.Width, pill.Height);
-                                    g.DrawString(lbl, font, fg, bx + 6, by + 2);
+                                    var sz = g.MeasureString(lbl, font);
+                                    float pw = Math.Min(240f, sz.Width + 16f);
+                                    float ph = 22f;
+                                    bool nearBottom = (ly + 16f + ph) > (bounds.Height - 8f);
+                                    bool flipLeft = (lx + (nearBottom ? 24f : 13f) + pw) > (bounds.Width - 8f);
+                                    float bx = lx + (nearBottom ? (flipLeft ? -6f - pw : 24f) : (flipLeft ? 8f - pw : 13f));
+                                    float by = ly + (nearBottom ? Math.Min(2f, bounds.Height - 8f - ph - ly) : (flipLeft ? 18f : 16f));
+                                    bx = Math.Max(8f, Math.Min(bounds.Width - 8f - pw, bx));
+                                    by = Math.Max(8f, Math.Min(bounds.Height - 8f - ph, by));
+
+                                    var pillRect = new RectangleF(bx, by, pw, ph);
+                                    using (var pillPath = CreateTeardropPill(pillRect, flipLeft))
+                                    using (var shPath = CreateTeardropPill(new RectangleF(bx, by + 1.2f, pw, ph), flipLeft))
+                                    using (var shBr = new SolidBrush(Color.FromArgb(lblAlpha * 46 / 255, 0, 0, 0)))
+                                    using (var bgBr = new SolidBrush(Color.FromArgb(lblAlpha, 198, 97, 63)))
+                                    using (var fgBr = new SolidBrush(Color.FromArgb(lblAlpha, 255, 255, 255)))
+                                    {
+                                        g.FillPath(shBr, shPath);
+                                        g.FillPath(bgBr, pillPath);
+                                        g.DrawString(lbl, font, fgBr, new RectangleF(bx + 8f, by, pw - 14f, ph), sf);
+                                    }
                                 }
                             }
                         }
@@ -829,6 +872,7 @@ namespace AntigravityComputerUse
         private static FrameState _screenFrame = null;
         private static FrameState _appFrame = null;
         private static Dictionary<int, CachedAxElement> _axCache = new Dictionary<int, CachedAxElement>();
+        private static IntPtr _axCacheHwnd = IntPtr.Zero;
         private static bool _collisionWatchEnabled = true;
 
         [MTAThread]
@@ -1541,11 +1585,18 @@ namespace AntigravityComputerUse
             if (SmoothMoveTo(p1.X, p1.Y, 90, ob, "Dragging"))
                 return new Dictionary<string, object> { {"dragged", false}, {"userTookOver", true} };
             Thread.Sleep(25);
+            bool takeover = false;
             SendMouseRaw(p1.X, p1.Y, NativeMethods.MOUSEEVENTF_LEFTDOWN, 0);
-            Thread.Sleep(35);
-            bool takeover = SmoothMoveTo(p2.X, p2.Y, durationMs, ob, "Dragging");
-            Thread.Sleep(30);
-            SendMouseRaw(p2.X, p2.Y, NativeMethods.MOUSEEVENTF_LEFTUP, 0);
+            try
+            {
+                Thread.Sleep(35);
+                takeover = SmoothMoveTo(p2.X, p2.Y, durationMs, ob, "Dragging");
+                Thread.Sleep(30);
+            }
+            finally
+            {
+                SendMouseRaw(p2.X, p2.Y, NativeMethods.MOUSEEVENTF_LEFTUP, 0);
+            }
 
             return new Dictionary<string, object> { {"dragged", !takeover}, {"userTookOver", takeover}, {"from", new[] { p1.X, p1.Y }}, {"to", new[] { p2.X, p2.Y }} };
         }
@@ -1579,6 +1630,47 @@ namespace AntigravityComputerUse
             string text = GetString(p, "text", "");
             int delayMs = GetInt(p, "delayMs", 0);
             DesktopOverlayManager.Show(GetActiveScreen().Bounds, "Typing...", false);
+
+            // Fast batched SendInput path (up to 32 chars per atomic batch) when delayMs == 0
+            if (delayMs <= 0 && text.Length > 0)
+            {
+                var batch = new List<NativeMethods.INPUT>(64);
+                int structSize = Marshal.SizeOf(typeof(NativeMethods.INPUT));
+                Action flushBatch = () =>
+                {
+                    if (batch.Count == 0) return;
+                    NativeMethods.SendInput((uint)batch.Count, batch.ToArray(), structSize);
+                    batch.Clear();
+                };
+
+                foreach (char ch in text)
+                {
+                    CheckStop();
+                    if (ch == '\r') continue;
+                    if (ch == '\n' || ch == '\t')
+                    {
+                        flushBatch();
+                        ushort vk = ch == '\n' ? (ushort)0x0D : (ushort)0x09;
+                        SendVk(vk, false);
+                        SendVk(vk, true);
+                    }
+                    else
+                    {
+                        var down = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
+                        down.u.ki.wScan = ch;
+                        down.u.ki.dwFlags = NativeMethods.KEYEVENTF_UNICODE;
+                        var up = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
+                        up.u.ki.wScan = ch;
+                        up.u.ki.dwFlags = NativeMethods.KEYEVENTF_UNICODE | NativeMethods.KEYEVENTF_KEYUP;
+                        batch.Add(down);
+                        batch.Add(up);
+                        if (batch.Count >= 64) { flushBatch(); Thread.Sleep(4); }
+                    }
+                }
+                flushBatch();
+                return new Dictionary<string, object> { {"typed", text.Length} };
+            }
+
             foreach (char ch in text)
             {
                 CheckStop();
@@ -1613,9 +1705,16 @@ namespace AntigravityComputerUse
                     vks.Add(vk);
                 }
                 if (needShift && !vks.Contains(0x10)) vks.Insert(0, 0x10);
-                foreach (var vk in vks) { SendVk(vk, false); Thread.Sleep(8); }
-                Thread.Sleep(15);
-                for (int i = vks.Count - 1; i >= 0; i--) { SendVk(vks[i], true); Thread.Sleep(8); }
+                var pressed = new List<ushort>();
+                try
+                {
+                    foreach (var vk in vks) { SendVk(vk, false); pressed.Add(vk); Thread.Sleep(8); }
+                    Thread.Sleep(15);
+                }
+                finally
+                {
+                    for (int i = pressed.Count - 1; i >= 0; i--) { SendVk(pressed[i], true); Thread.Sleep(8); }
+                }
                 if (r < repeat - 1) Thread.Sleep(30);
             }
             return new Dictionary<string, object> { {"pressed", combo}, {"repeat", repeat} };
@@ -1629,9 +1728,15 @@ namespace AntigravityComputerUse
             ushort vk = KeyMap.Resolve(token, out s);
             if (vk == 0) throw new ArgumentException("Unknown key: " + token);
             SendVk(vk, false);
-            var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < durationMs) { CheckStop(); Thread.Sleep(25); }
-            SendVk(vk, true);
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < durationMs) { CheckStop(); Thread.Sleep(25); }
+            }
+            finally
+            {
+                SendVk(vk, true);
+            }
             return new Dictionary<string, object> { {"held", token}, {"durationMs", durationMs} };
         }
 
@@ -1668,13 +1773,23 @@ namespace AntigravityComputerUse
 
         private static object CmdListApps()
         {
-            var procs = Process.GetProcesses()
-                .Where(pr => pr.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(pr.MainWindowTitle))
-                .Select(pr => new Dictionary<string, object>
+            var apps = new List<Dictionary<string, object>>();
+            foreach (var pr in Process.GetProcesses())
+            {
+                try
                 {
-                    {"pid", pr.Id}, {"name", pr.ProcessName}, {"title", pr.MainWindowTitle}, {"hwnd", pr.MainWindowHandle.ToInt64()}
-                }).ToList();
-            return new Dictionary<string, object> { {"apps", procs} };
+                    if (pr.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(pr.MainWindowTitle))
+                    {
+                        apps.Add(new Dictionary<string, object>
+                        {
+                            {"pid", pr.Id}, {"name", pr.ProcessName}, {"title", pr.MainWindowTitle}, {"hwnd", pr.MainWindowHandle.ToInt64()}
+                        });
+                    }
+                }
+                catch { }
+                finally { pr.Dispose(); }
+            }
+            return new Dictionary<string, object> { {"apps", apps} };
         }
 
         private static object CmdOpenApplication(Dictionary<string, object> p)
@@ -1693,6 +1808,8 @@ namespace AntigravityComputerUse
             if (p.ContainsKey("element_index") && p["element_index"] != null)
             {
                 int idx = GetInt(p, "element_index", -1);
+                if (hwnd != IntPtr.Zero && _axCacheHwnd != IntPtr.Zero && _axCacheHwnd != hwnd)
+                    throw new ArgumentException("element_index " + idx + " belongs to a different window (" + _axCacheHwnd.ToInt64() + "); call app_ax_find or app_screenshot for hwnd=" + hwnd.ToInt64() + " first.");
                 CachedAxElement c;
                 if (!_axCache.TryGetValue(idx, out c))
                     throw new ArgumentException("element_index " + idx + " not found. Call app_ax_find or app_screenshot first.");
@@ -1701,8 +1818,12 @@ namespace AntigravityComputerUse
             string elName = GetString(p, "element_name", "");
             if (!string.IsNullOrEmpty(elName))
             {
-                var found = _axCache.Values.FirstOrDefault(x => string.Equals(x.Name, elName, StringComparison.OrdinalIgnoreCase))
+                CachedAxElement found = null;
+                if (hwnd == IntPtr.Zero || _axCacheHwnd == hwnd)
+                {
+                    found = _axCache.Values.FirstOrDefault(x => string.Equals(x.Name, elName, StringComparison.OrdinalIgnoreCase))
                          ?? _axCache.Values.FirstOrDefault(x => !string.IsNullOrEmpty(x.Name) && x.Name.IndexOf(elName, StringComparison.OrdinalIgnoreCase) >= 0);
+                }
                 if (found == null)
                 {
                     CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"query", elName}, {"maxResults", 20} });
@@ -1713,6 +1834,20 @@ namespace AntigravityComputerUse
                 return found;
             }
             return null;
+        }
+
+        private static IntPtr FindDeepestChildAt(IntPtr rootHwnd, int physX, int physY)
+        {
+            IntPtr cur = rootHwnd;
+            for (int depth = 0; depth < 8; depth++)
+            {
+                var pt = new NativeMethods.POINT { X = physX, Y = physY };
+                if (!NativeMethods.ScreenToClient(cur, ref pt)) break;
+                IntPtr child = NativeMethods.ChildWindowFromPointEx(cur, pt, NativeMethods.CWP_SKIPINVISIBLE | NativeMethods.CWP_SKIPDISABLED);
+                if (child == IntPtr.Zero || child == cur) break;
+                cur = child;
+            }
+            return cur;
         }
 
         private static void AttachPostInclude(Dictionary<string, object> result, IntPtr hwnd, Dictionary<string, object> p)
@@ -1760,7 +1895,7 @@ namespace AntigravityComputerUse
                 uint pid;
                 NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
                 string procName = "";
-                try { procName = Process.GetProcessById((int)pid).ProcessName; } catch { }
+                try { using (var pr = Process.GetProcessById((int)pid)) { procName = pr.ProcessName; } } catch { }
                 if (!string.IsNullOrEmpty(filter) && !title.ToLowerInvariant().Contains(filter) && !procName.ToLowerInvariant().Contains(filter))
                     return true;
 
@@ -1792,7 +1927,8 @@ namespace AntigravityComputerUse
             var rect = GetWindowBounds(hwnd);
             if (rect.Width <= 0 || rect.Height <= 0) throw new InvalidOperationException("Window has invalid bounds");
 
-            if (GetBool(p, "showOverlay", true))
+            bool defaultOverlay = include != "tree";
+            if (GetBool(p, "showOverlay", defaultOverlay))
                 DesktopOverlayManager.Show(new Rectangle(rect.Left, rect.Top, rect.Width, rect.Height), "Inspecting app", false);
 
             var res = new Dictionary<string, object>
@@ -1878,6 +2014,7 @@ namespace AntigravityComputerUse
             if (root == null) throw new InvalidOperationException("Failed to attach UIAutomation to hwnd");
 
             _axCache.Clear();
+            _axCacheHwnd = hwnd;
             var items = new List<Dictionary<string, object>>();
             int nextIndex = 1;
             var interactiveTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -1941,17 +2078,23 @@ namespace AntigravityComputerUse
                                 {
                                     {"element_index", idx}, {"role", role},
                                     {"name", name.Length > 120 ? name.Substring(0, 120) : name},
-                                    {"box", new[] { fx, fy, fw, fh }},
-                                    {"center", new[] { fx + fw / 2, fy + fh / 2 }},
-                                    {"enabled", curProps.IsEnabled}
+                                    {"box", new[] { fx, fy, fw, fh }}
                                 };
+                                if (!curProps.IsEnabled) item["enabled"] = false;
                                 if (!string.IsNullOrEmpty(autoId)) item["automationId"] = autoId;
                                 if (curProps.HasKeyboardFocus) item["focused"] = true;
                                 object valPat;
                                 if ((role == "Edit" || role == "ComboBox") && el.TryGetCurrentPattern(ValuePattern.Pattern, out valPat))
                                 {
-                                    string v = ((ValuePattern)valPat).Current.Value ?? "";
-                                    if (v.Length > 0) item["value"] = v.Length > 80 ? v.Substring(0, 80) : v;
+                                    if (curProps.IsPassword)
+                                    {
+                                        item["value"] = "[redacted]";
+                                    }
+                                    else
+                                    {
+                                        string v = ((ValuePattern)valPat).Current.Value ?? "";
+                                        if (v.Length > 0) item["value"] = v.Length > 80 ? v.Substring(0, 80) : v;
+                                    }
                                 }
                                 items.Add(item);
                             }
@@ -2007,7 +2150,7 @@ namespace AntigravityComputerUse
             object pat;
             if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
             {
-                info["value"] = ((ValuePattern)pat).Current.Value;
+                info["value"] = el.Current.IsPassword ? "[redacted]" : ((ValuePattern)pat).Current.Value;
                 info["isReadOnly"] = ((ValuePattern)pat).Current.IsReadOnly;
             }
             if (el.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
@@ -2034,7 +2177,7 @@ namespace AntigravityComputerUse
             };
             object pat;
             if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
-                info["value"] = ((ValuePattern)pat).Current.Value;
+                info["value"] = cur.IsPassword ? "[redacted]" : ((ValuePattern)pat).Current.Value;
             return info;
         }
 
@@ -2049,34 +2192,38 @@ namespace AntigravityComputerUse
             Dictionary<string, object> res;
             if (cached != null)
             {
-                // Background-first UIA pattern click (zero focus steal!)
+                // Background-first UIA pattern click (zero focus steal, with clean COM-error fallback!)
                 if (background && button == "left" && count == 1)
                 {
-                    object pat;
-                    if (cached.Element.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
+                    try
                     {
-                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Invoke: " + cached.Name, true);
-                        ((InvokePattern)pat).Invoke();
-                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.InvokePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
-                        AttachPostInclude(res, hwnd, p);
-                        return res;
+                        object pat;
+                        if (cached.Element.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
+                        {
+                            DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Invoke: " + cached.Name, true);
+                            ((InvokePattern)pat).Invoke();
+                            res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.InvokePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                            AttachPostInclude(res, hwnd, p);
+                            return res;
+                        }
+                        if (cached.Element.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
+                        {
+                            DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Toggle: " + cached.Name, true);
+                            ((TogglePattern)pat).Toggle();
+                            res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.TogglePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                            AttachPostInclude(res, hwnd, p);
+                            return res;
+                        }
+                        if (cached.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat))
+                        {
+                            DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Select: " + cached.Name, true);
+                            ((SelectionItemPattern)pat).Select();
+                            res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.SelectionItemPattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                            AttachPostInclude(res, hwnd, p);
+                            return res;
+                        }
                     }
-                    if (cached.Element.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
-                    {
-                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Toggle: " + cached.Name, true);
-                        ((TogglePattern)pat).Toggle();
-                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.TogglePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
-                        AttachPostInclude(res, hwnd, p);
-                        return res;
-                    }
-                    if (cached.Element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat))
-                    {
-                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Select: " + cached.Name, true);
-                        ((SelectionItemPattern)pat).Select();
-                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.SelectionItemPattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
-                        AttachPostInclude(res, hwnd, p);
-                        return res;
-                    }
+                    catch { /* Cleanly fall through to foreground click when UIA pattern throws COM error */ }
                 }
 
                 FocusHwnd(hwnd);
@@ -2147,20 +2294,27 @@ namespace AntigravityComputerUse
             Dictionary<string, object> res;
             if (cached != null)
             {
-                // Background-first UIA ValuePattern (zero focus steal!)
-                object pat;
-                if (background && cached.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
+                // Background-first UIA ValuePattern (zero focus steal, with clean COM-error fallback!)
+                if (background)
                 {
-                    var vp = (ValuePattern)pat;
-                    if (!vp.Current.IsReadOnly)
+                    try
                     {
-                        string nextVal = replace ? text : ((vp.Current.Value ?? "") + text);
-                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Input: " + cached.Name, true);
-                        vp.SetValue(nextVal);
-                        res = new Dictionary<string, object> { {"typed", text.Length}, {"method", "UIA.ValuePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
-                        AttachPostInclude(res, hwnd, p);
-                        return res;
+                        object pat;
+                        if (cached.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
+                        {
+                            var vp = (ValuePattern)pat;
+                            if (!vp.Current.IsReadOnly)
+                            {
+                                string nextVal = replace ? text : ((vp.Current.Value ?? "") + text);
+                                DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Input: " + cached.Name, true);
+                                vp.SetValue(nextVal);
+                                res = new Dictionary<string, object> { {"typed", text.Length}, {"method", "UIA.ValuePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                                AttachPostInclude(res, hwnd, p);
+                                return res;
+                            }
+                        }
                     }
+                    catch { /* Cleanly fall through to foreground SendInput when ValuePattern.SetValue fails */ }
                 }
                 CmdAppClick(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"element_index", cached.Index}, {"background", false} });
                 Thread.Sleep(25);
@@ -2210,8 +2364,10 @@ namespace AntigravityComputerUse
                 uint msg = (dir == "left" || dir == "right") ? NativeMethods.WM_MOUSEHWHEEL : NativeMethods.WM_MOUSEWHEEL;
                 IntPtr wp = new IntPtr((delta << 16) & unchecked((int)0xFFFF0000));
                 IntPtr lp = MakeLParam(pt.X, pt.Y);
+                IntPtr targetChild = FindDeepestChildAt(hwnd, pt.X, pt.Y);
                 DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), pt.X, pt.Y, 0f, "Scroll (bg)", false);
-                NativeMethods.PostMessage(hwnd, msg, wp, lp);
+                NativeMethods.PostMessage(targetChild, msg, wp, lp);
+                if (targetChild != hwnd) NativeMethods.PostMessage(hwnd, msg, wp, lp);
                 var bgRes = new Dictionary<string, object> { {"scrolled", true}, {"method", "PostMessage"}, {"background", true}, {"direction", dir}, {"amount", amount} };
                 AttachPostInclude(bgRes, hwnd, p);
                 return bgRes;

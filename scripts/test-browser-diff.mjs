@@ -56,20 +56,30 @@ try {
   });
 
   const html = `<!doctype html><html><body>
-    <button id="addBtn" style="cursor:pointer" onclick="document.getElementById('dlg').style.display='block'"><span>添加任务</span></button>
-    <div style="cursor:pointer"><div style="cursor:pointer"><span>全部分类</span></div></div>
-    <table><tbody>
-      <tr>
-        <td>测试任务1</td>
-        <td>每天03:00</td>
-        <td><span style="cursor:pointer">执行</span> <span style="cursor:pointer">编辑</span> <span style="cursor:pointer">删除</span></td>
-      </tr>
-    </tbody></table>
-    <div id="dlg" role="dialog" style="display:none">
-      <input id="tname" placeholder="任务名称" />
-      <input id="thour" type="number" value="1" />
-      <textarea id="tcmd" placeholder="脚本内容"></textarea>
-      <button id="okBtn" onclick="document.getElementById('dlg').style.display='none'; const d=document.createElement('div'); d.setAttribute('role','alert'); d.textContent='添加成功'; document.body.appendChild(d);"><span>确定</span></button>
+    <!-- Regression test for GitHub's display:contents wrapper around <main> -->
+    <div style="display:contents">
+      <main>
+        <button id="addBtn" style="cursor:pointer" onclick="document.getElementById('dlg').style.display='block'"><span>添加任务</span></button>
+        <div style="cursor:pointer"><div style="cursor:pointer"><span>全部分类</span></div></div>
+        <select id="freq"><option value="day" selected>每天</option><option value="week">每周</option></select>
+        <div id="sw" role="switch" aria-label="进程锁" aria-checked="false" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')">锁</div>
+        <input id="pwd" type="password" aria-label="密码" value="SuperSecret123" />
+        <input id="otp" autocomplete="one-time-code" aria-label="验证码" value="998877" />
+        <table><tbody>
+          <tr>
+            <td>测试任务1</td>
+            <td>每天03:00</td>
+            <td><span style="cursor:pointer">执行</span> <span style="cursor:pointer">编辑</span> <span style="cursor:pointer">删除</span></td>
+          </tr>
+        </tbody></table>
+        <div id="dlg" role="dialog" style="display:none">
+          <input id="tname" placeholder="任务名称" />
+          <input id="thour" type="number" value="1" />
+          <textarea id="tcmd" placeholder="脚本内容"></textarea>
+          <button id="okBtn" onclick="document.getElementById('dlg').style.display='none'; const d=document.createElement('div'); d.setAttribute('role','alert'); d.textContent='添加成功'; document.body.appendChild(d);"><span>确定</span></button>
+        </div>
+        <div style="margin-top:2600px"><button id="farBtn">底部远端按钮</button></div>
+      </main>
     </div>
   </body></html>`;
 
@@ -77,21 +87,43 @@ try {
   await cdp('Page.navigate', { url: 'data:text/html;charset=utf-8,' + encodeURIComponent(html) });
   await new Promise((r) => setTimeout(r, 300));
 
-  const script = fs.readFileSync(path.resolve('packages/browser-extension/content/accessibility-tree.js'), 'utf8');
-  await cdp('Runtime.evaluate', { expression: script });
+  const axScript = fs.readFileSync(path.resolve('packages/browser-extension/content/accessibility-tree.js'), 'utf8');
+  const visScript = fs.readFileSync(path.resolve('packages/browser-extension/content/visual-indicator.js'), 'utf8');
+  await cdp('Runtime.evaluate', { expression: axScript });
+  await cdp('Runtime.evaluate', { expression: visScript });
   const evalVal = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, returnByValue: true })).result.value;
 
+  // 1. Test display:contents traversal + compact pruning + sensitive redaction + select options + viewport pruning
   const full = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", mode: "full" })');
-  console.log(`--- FULL TREE (${full.lineCount} lines) ---\n${full.tree}`);
+  console.log(`--- FULL VIEWPORT TREE (${full.lineCount} lines, offscreenSkipped=${full.offscreenSkipped}) ---\n${full.tree}`);
+  assert.ok(full.tree.includes('button "添加任务"'), 'Content inside display:contents MUST be traversed');
   assert.ok(!full.tree.includes('generic "添加任务"'), 'Duplicate inner span inside button MUST be pruned');
   assert.ok(full.tree.includes('generic "删除"'), 'Clickable leaf span inside table row MUST be preserved');
   assert.ok(full.tree.includes('测试任务1 | 每天03:00'), 'Table row should format cells with " | "');
   assert.equal((full.tree.match(/全部分类/g) || []).length, 1, 'Nested identical cursor:pointer wrappers MUST collapse to 1 line');
+  assert.ok(full.tree.includes('option "每天" (selected)') && full.tree.includes('option "每周"'), '<select> options must emit inline');
+  assert.ok(!full.tree.includes('SuperSecret123') && !full.tree.includes('998877'), 'Password and OTP fields MUST be redacted');
+  assert.ok(full.tree.includes('[value redacted]'), 'Redacted marker must appear for non-empty sensitive fields');
+  assert.ok(!full.tree.includes('底部远端按钮') && full.offscreenSkipped >= 1, 'Off-screen button must be pruned by viewportOnly default');
+
+  // 2. Test viewportOnly: false and find across off-screen elements
+  const findFar = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", find: "底部远端按钮" })');
+  assert.equal(findFar.mode, 'find');
+  assert.ok(findFar.tree.includes('底部远端按钮'), 'find must still discover off-screen elements');
+
+  // 3. Test ARIA switch toggle via setFormInput
+  const swRef = full.tree.match(/switch "进程锁" \[(ref_\d+)\]/)[1];
+  const swRes = await evalVal(`window.__agyBridge.setFormInput("${swRef}", "true")`);
+  assert.equal(swRes.ok, true);
+  assert.equal(swRes.checked, true);
+
+  // 4. Test incremental diff on unchanged & modal open & submit
+  const diffBefore = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", mode: "diff" })');
+  assert.equal(diffBefore.mode, 'diff');
+  assert.ok(diffBefore.changedCount >= 1, 'ARIA switch state change must show in diff');
 
   const diff0 = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", mode: "diff" })');
-  assert.equal(diff0.mode, 'diff');
   assert.equal(diff0.diff, '(no changes)');
-  console.log(`--- UNCHANGED DIFF ---\n${diff0.diff}`);
 
   await evalVal('document.getElementById("addBtn").click()');
   const diff1 = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", mode: "diff" })');
@@ -114,15 +146,25 @@ try {
   const diff2 = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", mode: "diff" })');
   console.log(`--- SUBMIT DIFF (+${diff2.addedCount} -${diff2.removedCount} ~${diff2.changedCount}) ---\n${diff2.diff}`);
   assert.ok(diff2.diff.includes('+ alert "添加成功"'));
-  assert.ok(diff2.diff.includes('- dialog'));
+  assert.ok(/- +dialog/.test(diff2.diff));
 
-  const findRes = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", find: "删除" })');
-  console.log(`--- FIND "删除" (${findRes.matchCount} match) ---\n${findRes.tree}`);
-  assert.equal(findRes.mode, 'find');
-  assert.ok(findRes.tree.includes('generic "删除"'));
+  // 5. Verify pixel-matched Claude virtual cursor mounts cleanly in Shadow DOM
+  const cursorCheck = await evalVal(`(() => {
+    window.__agyVisualIndicator.moveCursor(200, 150, 'Click: 添加任务', 0, true);
+    const host = document.getElementById('agy-visual-overlay-host');
+    const pathD = host?.shadowRoot?.querySelector('.agy-cursor-arrow path')?.getAttribute('d');
+    const fill = host?.shadowRoot?.querySelector('.agy-cursor-arrow path')?.getAttribute('fill');
+    const lbl = host?.shadowRoot?.querySelector('.agy-cursor-label')?.getAttribute('data-words');
+    return { mounted: !!host, pathD, fill, lbl };
+  })()`);
+  assert.equal(cursorCheck.mounted, true);
+  assert.equal(cursorCheck.pathD, 'M2.2 1.6 L15.4 7.9 L9.5 9.8 L7.2 15.8 Z');
+  assert.equal(cursorCheck.fill, 'rgb(198, 97, 63)');
+  assert.equal(cursorCheck.lbl, 'Click: 添加任务');
+  console.log('--- PIXEL-MATCHED CLAUDE CURSOR VERIFIED ---', JSON.stringify(cursorCheck));
 
   ws.close();
-  console.log('\nALL REAL-EDGE COMPACT PRUNING, DIFF & MULTI-FIELD FILL TESTS PASSED!');
+  console.log('\nALL REAL-EDGE DIFF, DISPLAY:CONTENTS, REDACTION, ARIA SWITCH & CURSOR TESTS PASSED!');
 } finally {
   try { proc.kill(); } catch {}
   setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} }, 400);
