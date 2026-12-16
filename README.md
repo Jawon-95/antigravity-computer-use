@@ -45,7 +45,7 @@
 ## 日常使用
 
 1. **在你的 Chrome / Edge 中加载扩展（仅首次需操作一次）**：
-   - 打开 `edge://extensions` 或 `chrome://extensions` → 开启「开发者模式」→ 点击「加载已解压的扩展程序」→ 选择 `d:\projects\claude-computer-use\packages\browser-extension`。
+   - 打开 `edge://extensions` 或 `chrome://extensions` → 开启「开发者模式」→ 点击「加载已解压的扩展程序」→ 选择 `d:\projects\antigravity-computer-use\packages\browser-extension`。
 2. **重启或刷新 Antigravity MCP Servers**：在 Antigravity 中点击 `... > MCP Servers` 即可看到 `antigravity-computer-use`（60 个工具）已就绪。
 3. **运行全量测试**：
    ```powershell
