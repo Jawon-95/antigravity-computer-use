@@ -1,0 +1,10 @@
+{
+  "name": "@open-computer-use/desktop-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Standalone high-speed Windows native Desktop Computer Use engine (Win32 + UIAutomation)",
+  "main": "./src/desktop-engine.mjs",
+  "scripts": {
+    "build": "node ./scripts/build-native.mjs --force"
+  }
+}
