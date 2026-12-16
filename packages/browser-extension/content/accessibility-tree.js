@@ -4,6 +4,8 @@
   const elementMap = new Map(); // ref -> WeakRef<Element>
   const reverseMap = new WeakMap(); // Element -> ref
   let refCounter = 0;
+  let snapshotSeq = 0;
+  let lastSnapshot = null; // { url, filter, stateId, entries: Map<string, string>, order: string[] }
 
   const INTERACTIVE_TAGS = new Set([
     'a', 'button', 'input', 'textarea', 'select', 'option', 'summary', 'details'
@@ -109,7 +111,7 @@
     }
   }
 
-  function isInteractive(el, role) {
+  function isNativelyInteractive(el, role) {
     const tag = el.tagName.toLowerCase();
     if (INTERACTIVE_TAGS.has(tag)) {
       if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'hidden') return false;
@@ -121,9 +123,43 @@
     if (el.hasAttribute('onclick')) return true;
     const tabIndex = el.getAttribute('tabindex');
     if (tabIndex !== null && parseInt(tabIndex, 10) >= 0) return true;
+    return false;
+  }
+
+  function isInteractive(el, role, ancestorInteractive = false, ancestorRole = '', ancestorName = '') {
+    if (isNativelyInteractive(el, role)) return true;
     try {
       const cursor = window.getComputedStyle(el).cursor;
-      if (cursor === 'pointer' && el.children.length <= 3) return true;
+      if (cursor === 'pointer' && el.children.length <= 3) {
+        // Avoid duplicating inner <span> inside <button>/<a> that merely inherits cursor:pointer
+        if (ancestorInteractive && ancestorRole !== 'row' && ancestorRole !== 'listitem' && ancestorRole !== 'gridcell') {
+          return false;
+        }
+        // Inside table rows/list items, keep distinct clickable leaf controls (e.g. Baota's <span>编辑</span>/<span>删除</span>)
+        if (ancestorInteractive) {
+          const ownText = cleanText(el.innerText || el.textContent || '', 60);
+          if (!ownText || ownText === ancestorName || ownText.length > 40) return false;
+          // Skip wrapper if a single child carries the exact same text
+          if (el.children.length === 1 && cleanText(el.children[0].innerText || el.children[0].textContent || '', 60) === ownText) {
+            return false;
+          }
+          return true;
+        }
+        // Outside interactive ancestors, skip redundant wrapper divs whose single child has identical text
+        const ownText = cleanText(el.innerText || el.textContent || '', 120);
+        if (el.children.length === 1) {
+          const child = el.children[0];
+          const childText = cleanText(child.innerText || child.textContent || '', 120);
+          if (ownText && childText === ownText) {
+            const childRole = getImplicitRole(child);
+            if (isNativelyInteractive(child, childRole)) return false;
+            try {
+              if (window.getComputedStyle(child).cursor === 'pointer') return false;
+            } catch {}
+          }
+        }
+        return true;
+      }
     } catch {}
     return false;
   }
@@ -176,6 +212,14 @@
         return cleanText(el.value);
       }
       return cleanText(el.getAttribute('name') || '');
+    }
+
+    if (tag === 'tr') {
+      const cells = Array.from(el.children)
+        .filter((c) => c.tagName === 'TD' || c.tagName === 'TH')
+        .map((c) => cleanText(c.innerText || c.textContent || '', 60))
+        .filter(Boolean);
+      if (cells.length) return cleanText(cells.join(' | '), 180);
     }
 
     const txt = el.innerText || el.textContent || '';
@@ -240,6 +284,9 @@
 
   function generateTree(options = {}) {
     const filter = options.filter || 'interactive'; // 'interactive' | 'all'
+    const modeRequested = String(options.mode || (options.diff ? 'diff' : 'full')).toLowerCase(); // 'full' | 'diff' | 'auto'
+    const findQuery = String(options.find || '').trim().toLowerCase();
+    const compact = options.compact !== false;
     const maxDepth = typeof options.depth === 'number' ? options.depth : 15;
     const maxChars = typeof options.maxChars === 'number' ? options.maxChars : 45000;
     const includeBounds = !!options.includeBounds;
@@ -253,13 +300,12 @@
       };
     }
 
-    const lines = [];
-    let totalChars = 0;
+    const rawEntries = []; // { key, line, trimmed, depth, parentIdx }
     let truncated = false;
     let interactiveCount = 0;
 
-    function visit(el, depth) {
-      if (truncated || depth > maxDepth) return;
+    function visit(el, depth, ancestorInteractive, ancestorRole, ancestorName, parentIdx) {
+      if (depth > maxDepth) return;
       if (!(el instanceof Element)) return;
       const tag = el.tagName.toLowerCase();
       if (IGNORED_TAGS.has(tag)) return;
@@ -268,29 +314,43 @@
       if (!isVisible(el)) return;
 
       const role = getImplicitRole(el);
-      const interactive = isInteractive(el, role);
+      const interactive = isInteractive(el, role, ancestorInteractive, ancestorRole, ancestorName);
       const structural = STRUCTURAL_ROLES.has(role);
 
       let emit = false;
       if (interactive) emit = true;
       else if (filter === 'all' && (structural || (el.children.length === 0 && (el.innerText || '').trim().length > 0))) {
         emit = true;
-      } else if (role === 'heading' || role === 'dialog' || role === 'alert' || role === 'main' || role === 'navigation') {
+      } else if (role === 'heading' || role === 'dialog' || role === 'alert' || role === 'alertdialog' || role === 'status' || role === 'main' || role === 'navigation') {
         emit = true;
       }
 
       let nextDepth = depth;
-      if (emit) {
-        const ref = interactive || filter === 'all' ? getOrAssignRef(el) : null;
-        if (interactive) interactiveCount += 1;
+      let nextAncestorInteractive = ancestorInteractive || interactive;
+      let nextAncestorRole = interactive ? role : ancestorRole;
+      let nextAncestorName = ancestorName;
+      let nextParentIdx = parentIdx;
 
+      if (emit) {
         const name = getAccessibleName(el);
         const value = getElementValue(el, role);
         const states = getStates(el, role);
 
-        // Skip empty generic/structural wrappers unless interactive
-        const meaningful = interactive || name || value || role === 'dialog' || role === 'main' || role === 'navigation';
+        // Compact pruning: drop empty unnamed generic divs and redundant same-name nested generic wrappers
+        let skipRedundant = false;
+        if (compact && role === 'generic') {
+          if (!name && !value && states.length === 0) {
+            skipRedundant = true;
+          } else if (ancestorInteractive && name && name === ancestorName && !value && states.length === 0) {
+            skipRedundant = true;
+          }
+        }
+
+        const meaningful = !skipRedundant && (interactive || name || value || role === 'dialog' || role === 'alertdialog' || role === 'alert' || role === 'main' || role === 'navigation');
         if (meaningful) {
+          const ref = interactive || filter === 'all' ? getOrAssignRef(el) : null;
+          if (interactive) interactiveCount += 1;
+
           const indent = '  '.repeat(Math.min(depth, 10));
           let line = `${indent}${role}`;
           if (name) line += ` "${name.replace(/"/g, '\\"')}"`;
@@ -302,40 +362,169 @@
             line += ` @(${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`;
           }
 
-          if (totalChars + line.length + 1 > maxChars) {
-            truncated = true;
-            return;
-          }
-          lines.push(line);
-          totalChars += line.length + 1;
+          const trimmed = line.trim();
+          const key = ref || `t:${trimmed}`;
+          nextParentIdx = rawEntries.length;
+          rawEntries.push({ key, line, trimmed, depth, parentIdx });
           nextDepth = depth + 1;
+          if (name) nextAncestorName = name;
         }
       }
 
       const children = getDirectChildren(el);
       for (const child of children) {
-        if (truncated) break;
-        visit(child, nextDepth);
+        visit(child, nextDepth, nextAncestorInteractive, nextAncestorRole, nextAncestorName, nextParentIdx);
       }
     }
 
-    visit(rootEl, 0);
+    visit(rootEl, 0, false, '', '', -1);
+
+    // Build snapshot map for diffing (skip caching when scoped to refId or find filter)
+    const canCache = !options.refId && !findQuery;
+    const prevSnapshot = lastSnapshot;
+    const currentMap = new Map();
+    const currentOrder = [];
+    for (const entry of rawEntries) {
+      let k = entry.key;
+      if (currentMap.has(k)) {
+        let suffix = 2;
+        while (currentMap.has(`${k}#${suffix}`)) suffix += 1;
+        k = `${k}#${suffix}`;
+      }
+      currentMap.set(k, entry.line);
+      currentOrder.push(k);
+    }
+
+    snapshotSeq += 1;
+    const stateId = snapshotSeq;
+    if (canCache) {
+      lastSnapshot = {
+        url: location.href,
+        filter,
+        stateId,
+        entries: currentMap,
+        order: currentOrder,
+      };
+    }
+
+    const viewport = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scrollX: Math.round(window.scrollX),
+      scrollY: Math.round(window.scrollY),
+      scrollHeight: document.documentElement.scrollHeight
+    };
+
+    // 1. Substring find mode (token-cheap search within full semantic tree)
+    if (findQuery) {
+      const included = new Set();
+      let matchCount = 0;
+      for (let i = 0; i < rawEntries.length; i++) {
+        if (rawEntries[i].trimmed.toLowerCase().includes(findQuery)) {
+          matchCount += 1;
+          if (rawEntries[i].parentIdx >= 0) included.add(rawEntries[i].parentIdx);
+          included.add(i);
+        }
+      }
+      const outLines = [];
+      let chars = 0;
+      for (const idx of [...included].sort((a, b) => a - b)) {
+        const l = rawEntries[idx].line;
+        if (chars + l.length + 1 > maxChars) { truncated = true; break; }
+        outLines.push(l);
+        chars += l.length + 1;
+      }
+      return {
+        url: location.href,
+        title: document.title,
+        mode: 'find',
+        find: options.find,
+        stateId,
+        viewport,
+        interactiveCount,
+        matchCount,
+        lineCount: outLines.length,
+        truncated,
+        tree: outLines.join('\n') || '(no matches)'
+      };
+    }
+
+    // 2. Incremental diff mode (returns only added / removed / changed lines)
+    const canDiff = prevSnapshot && prevSnapshot.url === location.href && prevSnapshot.filter === filter && !options.refId;
+    const useDiff = (modeRequested === 'diff' || modeRequested === 'auto') && canDiff;
+    if (useDiff) {
+      const added = [];
+      const removed = [];
+      const changed = [];
+
+      for (const k of currentOrder) {
+        const curLine = currentMap.get(k);
+        if (!prevSnapshot.entries.has(k)) {
+          added.push(`+ ${curLine}`);
+        } else if (prevSnapshot.entries.get(k).trim() !== curLine.trim()) {
+          changed.push(`~ ${curLine}`);
+        }
+      }
+      for (const k of prevSnapshot.order) {
+        if (!currentMap.has(k)) {
+          removed.push(`- ${prevSnapshot.entries.get(k)}`);
+        }
+      }
+
+      const diffLines = [...removed, ...added, ...changed];
+      const capped = [];
+      let chars = 0;
+      for (const l of diffLines) {
+        if (chars + l.length + 1 > maxChars) { truncated = true; break; }
+        capped.push(l);
+        chars += l.length + 1;
+      }
+      const diffText = capped.length ? capped.join('\n') : '(no changes)';
+
+      return {
+        url: location.href,
+        title: document.title,
+        mode: 'diff',
+        stateId,
+        previousStateId: prevSnapshot.stateId,
+        previousCount: prevSnapshot.order.length,
+        currentCount: currentOrder.length,
+        addedCount: added.length,
+        removedCount: removed.length,
+        changedCount: changed.length,
+        interactiveCount,
+        lineCount: capped.length,
+        truncated,
+        diff: diffText,
+        tree: diffText
+      };
+    }
+
+    // 3. Full semantic snapshot
+    const outLines = [];
+    let chars = 0;
+    for (const entry of rawEntries) {
+      if (chars + entry.line.length + 1 > maxChars) { truncated = true; break; }
+      outLines.push(entry.line);
+      chars += entry.line.length + 1;
+    }
 
     return {
       url: location.href,
       title: document.title,
-      viewport: {
-        width: window.innerWidth,
-        height: window.innerHeight,
-        scrollX: Math.round(window.scrollX),
-        scrollY: Math.round(window.scrollY),
-        scrollHeight: document.documentElement.scrollHeight
-      },
+      mode: 'full',
+      fallbackFromDiff: modeRequested === 'diff' ? true : undefined,
+      stateId,
+      viewport,
       interactiveCount,
-      lineCount: lines.length,
+      lineCount: outLines.length,
       truncated,
-      tree: lines.join('\n')
+      tree: outLines.join('\n')
     };
+  }
+
+  function resetSnapshot() {
+    lastSnapshot = null;
   }
 
   function findElements(options = {}) {
@@ -518,6 +707,25 @@
     return { error: `Element '${ref}' (<${tag}>) is not a form input or contenteditable element.` };
   }
 
+  function setFormInputs(fields) {
+    if (!Array.isArray(fields) || fields.length === 0) {
+      return { error: 'fields must be a non-empty array of { ref, value }' };
+    }
+    const filled = [];
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      if (!f || !f.ref) {
+        return { error: `fields[${i}] is missing ref`, filled };
+      }
+      const res = setFormInput(f.ref, f.value);
+      if (res && res.error) {
+        return { error: `Failed at fields[${i}] (${f.ref}): ${res.error}`, filled };
+      }
+      filled.push(res);
+    }
+    return { ok: true, count: filled.length, filled };
+  }
+
   function getPageText(options = {}) {
     const maxChars = typeof options.maxChars === 'number' ? options.maxChars : 30000;
     const root = document.querySelector('article, main, [role="main"]') || document.body;
@@ -534,9 +742,11 @@
 
   window.__agyBridge = {
     generateTree,
+    resetSnapshot,
     findElements,
     getElementCenter,
     setFormInput,
+    setFormInputs,
     getPageText,
     resolveRef
   };

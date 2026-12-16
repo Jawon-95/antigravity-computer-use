@@ -94,14 +94,26 @@ try {
   const userTab = ctx.tabs.find((t) => !t.inAgentGroup);
   console.log(`  User original tab active=${userTab?.active}, Agent tab active=${ctx.agentTabs[0]?.active}`);
 
-  // 2. Navigate & run full workflow in BACKGROUND tab via browser_batch!
+  // 2. Navigate & verify compact tree, find filter, incremental diff, and multi-field form_input + submit!
   const tNav = Date.now();
   const nav = await client.call('navigate', { url: testUrl });
   console.log(`[${Date.now() - tNav}ms] Background navigate OK: "${nav.title}"`);
 
   const tRead = Date.now();
-  const tree = await client.call('read_page', { filter: 'interactive' });
-  console.log(`[${Date.now() - tRead}ms] read_page OK (${tree.interactiveCount} interactive elements):\n${tree.tree}`);
+  const tree = await client.call('read_page', { filter: 'interactive', mode: 'full' });
+  assert.equal(tree.mode, 'full');
+  assert.ok(tree.stateId >= 1);
+  console.log(`[${Date.now() - tRead}ms] read_page(full) OK (${tree.interactiveCount} interactive elements, stateId=${tree.stateId}):\n${tree.tree}`);
+
+  const noChangeDiff = await client.call('read_page', { filter: 'interactive', mode: 'diff' });
+  assert.equal(noChangeDiff.mode, 'diff');
+  assert.equal(noChangeDiff.diff, '(no changes)');
+  console.log(`  read_page(diff) on unchanged page -> "${noChangeDiff.diff}" (0 extra tokens!)`);
+
+  const findTree = await client.call('read_page', { filter: 'interactive', find: 'Submit' });
+  assert.equal(findTree.mode, 'find');
+  assert.ok(findTree.matchCount >= 1 && findTree.tree.includes('Submit Form'));
+  console.log(`  read_page(find="Submit") OK (${findTree.matchCount} match)`);
 
   const findInput = await client.call('find', { query: 'Username' });
   const findSelect = await client.call('find', { query: 'Role' });
@@ -112,19 +124,34 @@ try {
   assert.ok(findBox.matches[0]?.ref);
   assert.ok(findBtn.matches[0]?.ref);
 
+  // Test single-call multi-field form_input + submit + automatic diff!
+  const tFill = Date.now();
+  const multiFill = await client.call('form_input', {
+    fields: [
+      { ref: findInput.matches[0].ref, value: 'AntigravityUser' },
+      { ref: findSelect.matches[0].ref, value: 'AI Agent' },
+      { ref: findBox.matches[0].ref, value: 'true' },
+    ],
+    submit: findBtn.matches[0].ref,
+    returnDiff: true,
+    settleMs: 150,
+  });
+  assert.equal(multiFill.ok, true);
+  assert.equal(multiFill.count, 3);
+  assert.equal(multiFill.submitted, findBtn.matches[0].ref);
+  assert.equal(multiFill.mode, 'diff');
+  assert.ok(multiFill.changedCount >= 1, `Expected changedCount >= 1 in diff, got: ${JSON.stringify(multiFill)}`);
+  console.log(`[${Date.now() - tFill}ms] Single-call form_input(3 fields + submit + auto-diff) PASSED! diff:\n${multiFill.diff}`);
+
   const tBatch = Date.now();
   const batch = await client.call('browser_batch', {
     steps: [
-      { name: 'form_input', input: { ref: findInput.matches[0].ref, value: 'AntigravityUser' } },
-      { name: 'form_input', input: { ref: findSelect.matches[0].ref, value: 'AI Agent' } },
-      { name: 'form_input', input: { ref: findBox.matches[0].ref, value: 'true' } },
-      { name: 'browser_computer', input: { action: 'left_click', ref: findBtn.matches[0].ref } },
       { name: 'browser_computer', input: { action: 'screenshot', format: 'jpeg', quality: 85 } },
       { name: 'browser_computer', input: { action: 'zoom', region: [0, 0, 400, 220] } },
     ],
   });
   assert.equal(batch.steps.every((s) => s.ok), true, JSON.stringify(batch.steps.filter((s) => !s.ok)));
-  console.log(`[${Date.now() - tBatch}ms] Background browser_batch (3 form_inputs + CDP click + background screenshot + zoom) PASSED!`);
+  console.log(`[${Date.now() - tBatch}ms] Background browser_batch (screenshot + zoom) PASSED!`);
 
   // Verify JS result & console log capture!
   const jsOut = await client.call('javascript_tool', { text: 'return document.getElementById("out").textContent;' });

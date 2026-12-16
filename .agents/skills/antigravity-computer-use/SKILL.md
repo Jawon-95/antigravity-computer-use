@@ -8,12 +8,15 @@ description: >-
 
 # Antigravity Computer Use Workflow Guide
 
-## 1. Browser Tasks (Background-Tab Isolation — Never Interrupt the User)
+## 1. Browser Tasks (Background-Tab Isolation + Token-Efficient Diff Mode)
 1. Start with `tabs_context_mcp({ createIfEmpty: true })` to ensure the isolated blue **Antigravity** Tab Group and background tab exist.
 2. Omit `tabId` (or pass the tabId from `agentTabs`) so all navigation, clicks, inputs, and screenshots stay inside the Antigravity Tab Group without stealing focus from the user's active tab.
-3. Prefer semantic addressing first: `read_page({ filter: "interactive" })` or `find({ query })` -> `form_input({ ref, value })` or `browser_computer({ action: "left_click", ref })`.
-4. Batch multi-step interactions in ONE turn with `browser_batch` (e.g., `form_input` + `key("Enter")` + `wait` + `screenshot`).
-5. Use `browser_computer({ action: "zoom", region: [x0, y0, x1, y1] })` for tiny details; never rescale click coordinates yourself.
+3. **Save tokens with Diff & Find**:
+   - First inspect with `read_page({ filter: "interactive", mode: "auto" })` (compact pruned tree, ~60% smaller than raw DOM) or `read_page({ find: "keyword" })` on large pages.
+   - Pass `returnDiff: true` on `browser_computer` (`left_click` / `key` / `type`) so you get ONLY the added/removed/changed lines directly in the action response — no extra `read_page` or screenshot needed!
+   - Fill entire forms + click Submit + verify the diff in **ONE call** with `form_input({ fields: [{ ref, value }, ...], submit: "ref_btn", returnDiff: true })`.
+4. Batch multi-step interactions in ONE turn with `browser_batch` when mixing different tools.
+5. Use `browser_computer({ action: "zoom", region: [x0, y0, x1, y1] })` only when visual inspection is actually needed; never rescale click coordinates yourself.
 
 ## 2. Desktop App Tasks (App-Scoped First, Full-Screen When Needed)
 1. Prefer app-scoped mode: `app_list_windows({ query })` -> `app_screenshot({ hwnd, include: "both" })`.

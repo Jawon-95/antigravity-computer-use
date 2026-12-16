@@ -245,15 +245,24 @@ namespace AntigravityComputerUse
 
     internal sealed class FloatingStopBarForm : Form
     {
-        private readonly Label _lbl;
+        private const int PillWidth = 284;
+        private const int PillHeight = 38;
+        private static readonly Rectangle StopBtnRect = new Rectangle(200, 7, 76, 24);
+
         private readonly Action _onStop;
+        private bool _hoverStop = false;
+        private string _lastStatus = null;
+        private int _lastX = int.MinValue;
+        private int _lastY = int.MinValue;
+        private bool _lastHover = false;
 
         protected override CreateParams CreateParams
         {
             get
             {
                 var cp = base.CreateParams;
-                cp.ExStyle |= NativeMethods.WS_EX_TOPMOST
+                cp.ExStyle |= NativeMethods.WS_EX_LAYERED
+                            | NativeMethods.WS_EX_TOPMOST
                             | NativeMethods.WS_EX_TOOLWINDOW
                             | NativeMethods.WS_EX_NOACTIVATE;
                 return cp;
@@ -269,58 +278,148 @@ namespace AntigravityComputerUse
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            BackColor = Color.FromArgb(15, 18, 32); // Deep cosmic navy
-            Size = new Size(276, 36);
-
-            var dot = new Panel { Size = new Size(10, 10), Location = new Point(12, 13), BackColor = Color.FromArgb(56, 189, 248) }; // Luminous Cyan #38BDF8
-            _lbl = new Label
-            {
-                Text = "Antigravity active",
-                ForeColor = Color.FromArgb(226, 232, 240),
-                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                AutoSize = false,
-                Size = new Size(164, 20),
-                Location = new Point(28, 8)
-            };
-            var btn = new Button
-            {
-                Text = "Stop (Esc)",
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(99, 102, 241), // Electric Indigo #6366F1
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Size = new Size(74, 24),
-                Location = new Point(194, 6),
-                Cursor = Cursors.Hand
-            };
-            btn.FlatAppearance.BorderSize = 0;
-            btn.Click += (s, e) => { if (_onStop != null) _onStop(); };
-
-            Controls.Add(dot);
-            Controls.Add(_lbl);
-            Controls.Add(btn);
+            Size = new Size(PillWidth, PillHeight);
+            Cursor = Cursors.Default;
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             NativeMethods.SetWindowDisplayAffinity(Handle, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
-            using (var gp = new GraphicsPath())
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool hover = StopBtnRect.Contains(e.Location);
+            if (hover != _hoverStop)
             {
-                int r = 18;
-                gp.AddArc(0, 0, r, r, 180, 90);
-                gp.AddArc(Width - r, 0, r, r, 270, 90);
-                gp.AddArc(Width - r, Height - r, r, r, 0, 90);
-                gp.AddArc(0, Height - r, r, r, 90, 90);
-                gp.CloseFigure();
-                Region = new Region(gp);
+                _hoverStop = hover;
+                Cursor = hover ? Cursors.Hand : Cursors.Default;
+                if (_lastX != int.MinValue) RenderPill(_lastStatus ?? "", _lastX, _lastY, true);
             }
         }
 
-        public void SetStatus(string text)
+        protected override void OnMouseLeave(EventArgs e)
         {
-            if (IsDisposed) return;
-            _lbl.Text = string.IsNullOrEmpty(text) ? "Antigravity active" : (text.Length > 22 ? text.Substring(0, 22) + "..." : text);
+            base.OnMouseLeave(e);
+            if (_hoverStop)
+            {
+                _hoverStop = false;
+                Cursor = Cursors.Default;
+                if (_lastX != int.MinValue) RenderPill(_lastStatus ?? "", _lastX, _lastY, true);
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && StopBtnRect.Contains(e.Location))
+            {
+                if (_onStop != null) _onStop();
+            }
+        }
+
+        private static GraphicsPath CreateRoundedRect(RectangleF rect, float radius)
+        {
+            var gp = new GraphicsPath();
+            float d = radius * 2f;
+            gp.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            gp.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            gp.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            gp.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            gp.CloseFigure();
+            return gp;
+        }
+
+        public void RenderPill(string rawText, int x, int y, bool forceRedraw)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            string display = string.IsNullOrEmpty(rawText)
+                ? "Antigravity active"
+                : (rawText.Length > 22 ? rawText.Substring(0, 22) + "..." : rawText);
+
+            if (!forceRedraw && display == _lastStatus && x == _lastX && y == _lastY && _hoverStop == _lastHover)
+            {
+                return;
+            }
+            _lastStatus = display;
+            _lastX = x;
+            _lastY = y;
+            _lastHover = _hoverStop;
+
+            using (var bmp = new Bitmap(PillWidth, PillHeight, PixelFormat.Format32bppPArgb))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.Transparent);
+
+                var outer = new RectangleF(1f, 1f, PillWidth - 2f, PillHeight - 2f);
+                using (var bgPath = CreateRoundedRect(outer, 17f))
+                using (var bgBrush = new SolidBrush(Color.FromArgb(236, 15, 18, 34)))
+                using (var borderGrad = new LinearGradientBrush(outer, Color.FromArgb(220, 99, 102, 241), Color.FromArgb(220, 56, 189, 248), 0f))
+                using (var borderPen = new Pen(borderGrad, 1.4f))
+                {
+                    g.FillPath(bgBrush, bgPath);
+                    g.DrawPath(borderPen, bgPath);
+                }
+
+                // Glowing Cyan status dot
+                using (var haloBr = new SolidBrush(Color.FromArgb(75, 56, 189, 248)))
+                using (var dotBr = new SolidBrush(Color.FromArgb(255, 56, 189, 248)))
+                {
+                    g.FillEllipse(haloBr, 11f, 12f, 14f, 14f);
+                    g.FillEllipse(dotBr, 14f, 15f, 8f, 8f);
+                }
+
+                // Status text
+                using (var font = new Font("Segoe UI", 9f, FontStyle.Regular))
+                using (var fg = new SolidBrush(Color.FromArgb(245, 226, 232, 240)))
+                using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString(display, font, fg, new RectangleF(30f, 1f, 166f, PillHeight - 2f), sf);
+                }
+
+                // Clickable Stop (Esc) button
+                using (var btnPath = CreateRoundedRect(StopBtnRect, 11f))
+                using (var btnBr = new SolidBrush(_hoverStop ? Color.FromArgb(255, 129, 140, 248) : Color.FromArgb(255, 99, 102, 241)))
+                using (var btnFont = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+                using (var btnFg = new SolidBrush(Color.White))
+                using (var btnSf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.FillPath(btnBr, btnPath);
+                    g.DrawString("Stop (Esc)", btnFont, btnFg, StopBtnRect, btnSf);
+                }
+
+                IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
+                IntPtr memDc = NativeMethods.CreateCompatibleDC(screenDc);
+                IntPtr hBitmap = IntPtr.Zero;
+                IntPtr oldBitmap = IntPtr.Zero;
+                try
+                {
+                    hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
+                    oldBitmap = NativeMethods.SelectObject(memDc, hBitmap);
+                    var size = new NativeMethods.SIZE { cx = bmp.Width, cy = bmp.Height };
+                    var srcPt = new NativeMethods.POINT { X = 0, Y = 0 };
+                    var dstPt = new NativeMethods.POINT { X = x, Y = y };
+                    var blend = new NativeMethods.BLENDFUNCTION
+                    {
+                        BlendOp = NativeMethods.AC_SRC_OVER,
+                        BlendFlags = 0,
+                        SourceConstantAlpha = 255,
+                        AlphaFormat = NativeMethods.AC_SRC_ALPHA
+                    };
+                    NativeMethods.UpdateLayeredWindow(Handle, screenDc, ref dstPt, ref size, memDc, ref srcPt, 0, ref blend, NativeMethods.ULW_ALPHA);
+                }
+                finally
+                {
+                    if (oldBitmap != IntPtr.Zero) NativeMethods.SelectObject(memDc, oldBitmap);
+                    if (hBitmap != IntPtr.Zero) NativeMethods.DeleteObject(hBitmap);
+                    NativeMethods.DeleteDC(memDc);
+                    NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+                }
+            }
         }
     }
 
@@ -343,9 +442,19 @@ namespace AntigravityComputerUse
         private static int _rippleY = 0;
         private static long _rippleStartMs = 0;
         private static long _lastActivityMs = 0;
-        private static int _idleAutoHideMs = 15000;
+        private static int _idleAutoHideMs = 3500;
         private static volatile bool _emergencyStopped = false;
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
+
+        public static bool IsGlowVisible
+        {
+            get { return _glowForm != null && !_glowForm.IsDisposed && _glowForm.IsHandleCreated && NativeMethods.IsWindowVisible(_glowForm.Handle); }
+        }
+
+        public static bool IsStopBarVisible
+        {
+            get { return _stopForm != null && !_stopForm.IsDisposed && _stopForm.IsHandleCreated && NativeMethods.IsWindowVisible(_stopForm.Handle); }
+        }
 
         public static bool EmergencyStopped
         {
@@ -432,6 +541,33 @@ namespace AntigravityComputerUse
         public static void Hide()
         {
             lock (LockObj) { _visible = false; _showCursor = false; }
+            try
+            {
+                if (_glowForm != null && !_glowForm.IsDisposed && _glowForm.IsHandleCreated)
+                    NativeMethods.ShowWindow(_glowForm.Handle, NativeMethods.SW_HIDE);
+                if (_stopForm != null && !_stopForm.IsDisposed && _stopForm.IsHandleCreated)
+                    NativeMethods.ShowWindow(_stopForm.Handle, NativeMethods.SW_HIDE);
+            }
+            catch { }
+        }
+
+        public static void Shutdown()
+        {
+            Hide();
+            try
+            {
+                if (_glowForm != null && !_glowForm.IsDisposed && _glowForm.IsHandleCreated)
+                {
+                    _glowForm.BeginInvoke(new Action(() =>
+                    {
+                        try { if (_timer != null) _timer.Stop(); } catch { }
+                        try { if (_glowForm != null && !_glowForm.IsDisposed) _glowForm.Dispose(); } catch { }
+                        try { if (_stopForm != null && !_stopForm.IsDisposed) _stopForm.Dispose(); } catch { }
+                        Application.ExitThread();
+                    }));
+                }
+            }
+            catch { }
         }
 
         private static Color LerpColor(Color a, Color b, double t, int alpha)
@@ -464,8 +600,11 @@ namespace AntigravityComputerUse
 
             if (!vis || bounds.Width < 20 || bounds.Height < 20)
             {
-                if (_glowForm.Visible) NativeMethods.ShowWindow(_glowForm.Handle, NativeMethods.SW_HIDE);
-                if (_stopForm.Visible) NativeMethods.ShowWindow(_stopForm.Handle, NativeMethods.SW_HIDE);
+                // Always check Win32 IsWindowVisible (not WinForms .Visible, which stays false under ShowWindow/SetWindowPos!)
+                if (NativeMethods.IsWindowVisible(_glowForm.Handle))
+                    NativeMethods.ShowWindow(_glowForm.Handle, NativeMethods.SW_HIDE);
+                if (NativeMethods.IsWindowVisible(_stopForm.Handle))
+                    NativeMethods.ShowWindow(_stopForm.Handle, NativeMethods.SW_HIDE);
                 return;
             }
 
@@ -582,15 +721,25 @@ namespace AntigravityComputerUse
                 _glowForm.RenderBitmap(bmp, bounds.X, bounds.Y);
             }
 
-            if (!_glowForm.Visible)
+            if (!NativeMethods.IsWindowVisible(_glowForm.Handle))
             {
                 NativeMethods.ShowWindow(_glowForm.Handle, NativeMethods.SW_SHOWNOACTIVATE);
                 NativeMethods.SetWindowPos(_glowForm.Handle, NativeMethods.HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height, NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
             }
 
+            // Clamp Stop pill cleanly inside the monitor working area so it never clips off-screen or behind taskbar
+            var workArea = Screen.FromRectangle(bounds).WorkingArea;
             int stopX = bounds.X + (bounds.Width - _stopForm.Width) / 2;
             int stopY = bounds.Bottom - _stopForm.Height - 16;
-            _stopForm.SetStatus(lbl);
+            stopX = Math.Max(workArea.Left + 12, Math.Min(workArea.Right - _stopForm.Width - 12, stopX));
+            stopY = Math.Max(workArea.Top + 12, Math.Min(workArea.Bottom - _stopForm.Height - 12, stopY));
+
+            bool wasStopVisible = NativeMethods.IsWindowVisible(_stopForm.Handle);
+            _stopForm.RenderPill(lbl, stopX, stopY, !wasStopVisible);
+            if (!wasStopVisible)
+            {
+                NativeMethods.ShowWindow(_stopForm.Handle, NativeMethods.SW_SHOWNOACTIVATE);
+            }
             NativeMethods.SetWindowPos(_stopForm.Handle, NativeMethods.HWND_TOPMOST, stopX, stopY, _stopForm.Width, _stopForm.Height, NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
         }
     }
@@ -695,34 +844,41 @@ namespace AntigravityComputerUse
             Console.InputEncoding = new UTF8Encoding(false);
             Console.OutputEncoding = new UTF8Encoding(false);
 
-            string line;
-            while ((line = Console.ReadLine()) != null)
+            try
             {
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                object id = null;
-                try
+                string line;
+                while ((line = Console.ReadLine()) != null)
                 {
-                    var req = Json.Deserialize<Dictionary<string, object>>(line);
-                    if (req != null && req.ContainsKey("id")) id = req["id"];
-                    string cmd = GetString(req, "cmd", "");
-                    var p = req != null && req.ContainsKey("params") && req["params"] is Dictionary<string, object>
-                        ? (Dictionary<string, object>)req["params"]
-                        : new Dictionary<string, object>();
-
-                    if (cmd != "ping" && cmd != "overlay_control")
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    object id = null;
+                    try
                     {
-                        if (DesktopOverlayManager.EmergencyStopped && GetBool(p, "respectStop", false))
-                            throw new InvalidOperationException("Desktop automation stopped by user (Esc / Stop button)");
-                        DesktopOverlayManager.EmergencyStopped = false;
-                    }
+                        var req = Json.Deserialize<Dictionary<string, object>>(line);
+                        if (req != null && req.ContainsKey("id")) id = req["id"];
+                        string cmd = GetString(req, "cmd", "");
+                        var p = req != null && req.ContainsKey("params") && req["params"] is Dictionary<string, object>
+                            ? (Dictionary<string, object>)req["params"]
+                            : new Dictionary<string, object>();
 
-                    object result = Dispatch(cmd, p);
-                    WriteResponse(id, true, result, null);
+                        if (cmd != "ping" && cmd != "overlay_control")
+                        {
+                            if (DesktopOverlayManager.EmergencyStopped && GetBool(p, "respectStop", false))
+                                throw new InvalidOperationException("Desktop automation stopped by user (Esc / Stop button)");
+                            DesktopOverlayManager.EmergencyStopped = false;
+                        }
+
+                        object result = Dispatch(cmd, p);
+                        WriteResponse(id, true, result, null);
+                    }
+                    catch (Exception ex)
+                    {
+                        WriteResponse(id, false, null, ex.Message);
+                    }
                 }
-                catch (Exception ex)
-                {
-                    WriteResponse(id, false, null, ex.Message);
-                }
+            }
+            finally
+            {
+                DesktopOverlayManager.Shutdown();
             }
         }
 
@@ -1151,7 +1307,9 @@ namespace AntigravityComputerUse
             {
                 {"enabled", DesktopOverlayManager.Enabled},
                 {"collisionWatch", _collisionWatchEnabled},
-                {"emergencyStopped", DesktopOverlayManager.EmergencyStopped}
+                {"emergencyStopped", DesktopOverlayManager.EmergencyStopped},
+                {"glowVisible", DesktopOverlayManager.IsGlowVisible},
+                {"stopBarVisible", DesktopOverlayManager.IsStopBarVisible}
             };
         }
 

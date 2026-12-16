@@ -666,6 +666,30 @@ async function zoomRegion(tabId, region, { maxWidth = 1280, format = 'png', qual
   };
 }
 
+async function capturePageDiff(tabId, { settleMs = 250, filter = 'interactive' } = {}) {
+  if (settleMs > 0) await sleep(Math.min(10000, settleMs));
+  try {
+    await ensureContentScripts(tabId, false);
+    const res = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (opts) => (window.__agyBridge ? window.__agyBridge.generateTree(opts) : null),
+      args: [{ mode: 'diff', filter, compact: true }],
+    });
+    const r = res?.[0]?.result;
+    if (!r || r.error) return null;
+    return {
+      mode: r.mode,
+      stateId: r.stateId,
+      addedCount: r.addedCount,
+      removedCount: r.removedCount,
+      changedCount: r.changedCount,
+      diff: r.diff ?? r.tree,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function resolvePoint(tabId, params) {
   if (params.ref) {
     await ensureContentScripts(tabId);
@@ -793,6 +817,9 @@ async function handleToolCall(tool, params) {
         func: (opts) => window.__agyBridge ? window.__agyBridge.generateTree(opts) : null,
         args: [{
           filter: params.filter || 'interactive',
+          mode: params.mode || (params.diff ? 'diff' : 'full'),
+          find: params.find || '',
+          compact: params.compact !== false,
           depth: params.depth ?? 15,
           maxChars: params.max_chars ?? params.maxChars ?? 45000,
           refId: params.ref_id ?? params.refId,
@@ -825,15 +852,53 @@ async function handleToolCall(tool, params) {
     case 'form_input': {
       const tabId = await resolveTabId(params.tabId);
       await ensureContentScripts(tabId);
-      const pt = await resolvePoint(tabId, { ref: params.ref }).catch(() => null);
-      if (pt) await sendIndicator(tabId, { type: 'AGY_MOVE_CURSOR', x: pt.x, y: pt.y, label: `Input: ${pt.label}`, click: true });
-      const res = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: (ref, value) => window.__agyBridge.setFormInput(ref, value),
-        args: [params.ref, params.value],
-      });
-      const out = res?.[0]?.result;
-      if (out?.error) throw new Error(out.error);
+      let out;
+      if (Array.isArray(params.fields) && params.fields.length > 0) {
+        const firstPt = await resolvePoint(tabId, { ref: params.fields[0].ref }).catch(() => null);
+        if (firstPt) {
+          await sendIndicator(tabId, {
+            type: 'AGY_MOVE_CURSOR', x: firstPt.x, y: firstPt.y,
+            label: `Fill ${params.fields.length} fields`, click: true,
+          });
+        }
+        const res = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: (fields) => window.__agyBridge.setFormInputs(fields),
+          args: [params.fields],
+        });
+        out = res?.[0]?.result;
+        if (out?.error) throw new Error(out.error);
+      } else {
+        if (!params.ref) throw new Error('Either ref+value or fields array is required for form_input');
+        const pt = await resolvePoint(tabId, { ref: params.ref }).catch(() => null);
+        if (pt) await sendIndicator(tabId, { type: 'AGY_MOVE_CURSOR', x: pt.x, y: pt.y, label: `Input: ${pt.label}`, click: true });
+        const res = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: (ref, value) => window.__agyBridge.setFormInput(ref, value),
+          args: [params.ref, params.value],
+        });
+        out = res?.[0]?.result;
+        if (out?.error) throw new Error(out.error);
+      }
+
+      if (params.submit) {
+        await ensureDebugger(tabId);
+        const submitPt = await resolvePoint(tabId, { ref: params.submit });
+        await sendIndicator(tabId, {
+          type: 'AGY_MOVE_CURSOR', x: submitPt.x, y: submitPt.y,
+          label: `Submit: ${submitPt.label}`, click: true,
+        });
+        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: submitPt.x, y: submitPt.y });
+        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: submitPt.x, y: submitPt.y, button: 'left', clickCount: 1 });
+        await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: submitPt.x, y: submitPt.y, button: 'left', clickCount: 1 });
+        out = { ...out, submitted: params.submit };
+      }
+
+      const wantDiff = params.returnDiff === true || (params.submit && params.returnDiff !== false);
+      if (wantDiff) {
+        const diffRes = await capturePageDiff(tabId, { settleMs: params.settleMs ?? (params.submit ? 450 : 150) });
+        if (diffRes) out = { ...out, ...diffRes };
+      }
       return { tabId, ...out };
     }
 
@@ -1058,7 +1123,12 @@ async function handleBrowserComputer(params) {
       await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button, clickCount: c, modifiers });
       await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button, clickCount: c, modifiers });
     }
-    return { tabId, clicked: true, action, x: pt.x, y: pt.y };
+    const clickOut = { tabId, clicked: true, action, x: pt.x, y: pt.y };
+    if (params.returnDiff) {
+      const diffRes = await capturePageDiff(tabId, { settleMs: params.settleMs ?? 250 });
+      if (diffRes) Object.assign(clickOut, diffRes);
+    }
+    return clickOut;
   }
   if (action === 'left_mouse_down' || action === 'left_mouse_up') {
     const pt = await resolvePoint(tabId, params);
@@ -1095,7 +1165,12 @@ async function handleBrowserComputer(params) {
     const deltaX = dir === 'right' ? px : dir === 'left' ? -px : 0;
     const deltaY = dir === 'down' ? px : dir === 'up' ? -px : 0;
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: pt.x, y: pt.y, deltaX, deltaY });
-    return { tabId, scrolled: true, direction: dir, deltaX, deltaY };
+    const scrollOut = { tabId, scrolled: true, direction: dir, deltaX, deltaY };
+    if (params.returnDiff) {
+      const diffRes = await capturePageDiff(tabId, { settleMs: params.settleMs ?? 250 });
+      if (diffRes) Object.assign(scrollOut, diffRes);
+    }
+    return scrollOut;
   }
   if (action === 'type') {
     const text = String(params.text ?? '');
@@ -1109,7 +1184,12 @@ async function handleBrowserComputer(params) {
         await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
       }
     }
-    return { tabId, typed: text.length };
+    const typeOut = { tabId, typed: text.length };
+    if (params.returnDiff) {
+      const diffRes = await capturePageDiff(tabId, { settleMs: params.settleMs ?? 200 });
+      if (diffRes) Object.assign(typeOut, diffRes);
+    }
+    return typeOut;
   }
   if (action === 'key' || action === 'hold_key') {
     const comboStr = String(params.text || params.key || '');
@@ -1130,7 +1210,12 @@ async function handleBrowserComputer(params) {
         });
       }
     }
-    return { tabId, pressed: comboStr, repeat };
+    const keyOut = { tabId, pressed: comboStr, repeat };
+    if (params.returnDiff) {
+      const diffRes = await capturePageDiff(tabId, { settleMs: params.settleMs ?? 250 });
+      if (diffRes) Object.assign(keyOut, diffRes);
+    }
+    return keyOut;
   }
 
   throw new Error(`Unsupported browser computer action: ${action}`);

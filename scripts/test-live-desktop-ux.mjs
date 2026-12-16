@@ -7,12 +7,16 @@ await engine.start();
 
 let notepadProc = null;
 try {
-  // 1. Aurora screen glow + screenshot + Fitts cursor
+  // 1. Aurora screen glow + screenshot + Fitts cursor + Stop-bar hide verification
   const t0 = Date.now();
   await engine.call('overlay_control', { action: 'show', label: 'Antigravity Aurora Test', collisionWatch: false });
+  await new Promise((r) => setTimeout(r, 120));
+  const shownStatus = await engine.call('overlay_control', { action: 'status' });
+  assert.equal(shownStatus.glowVisible, true, 'Glow overlay should be visible after show');
+  assert.equal(shownStatus.stopBarVisible, true, 'Stop bar pill should be visible after show');
   const shot = await engine.call('screenshot', { maxWidth: 1280, format: 'jpeg', quality: 85 });
   assert.ok(shot.imageBase64.length > 5000);
-  console.log(`[${Date.now() - t0}ms] Aurora glow + full-screen screenshot OK (${shot.imageWidth}x${shot.imageHeight})`);
+  console.log(`[${Date.now() - t0}ms] Aurora glow + Stop pill + full-screen screenshot OK (${shot.imageWidth}x${shot.imageHeight})`);
 
   const tMove = Date.now();
   const mv = await engine.call('mouse_move', { coordinate: [640, 270] });
@@ -60,8 +64,13 @@ try {
   assert.equal(clip.text, 'antigravity-cu-clip-ok');
   console.log('  clipboard read/write round-trip OK');
 
-  // Re-enable collision watch and hide overlay cleanly
+  // Re-enable collision watch and hide overlay cleanly (verify Win32 IsWindowVisible == false!)
   await engine.call('overlay_control', { action: 'hide', collisionWatch: true });
+  await new Promise((r) => setTimeout(r, 120));
+  const hiddenStatus = await engine.call('overlay_control', { action: 'status' });
+  assert.equal(hiddenStatus.glowVisible, false, 'Glow overlay MUST be hidden after hide');
+  assert.equal(hiddenStatus.stopBarVisible, false, 'Stop bar pill MUST be hidden after hide (no stuck black oval)');
+  console.log('  overlay hide verified (glowVisible=false, stopBarVisible=false)');
   console.log('LIVE DESKTOP AUTOMATION TEST PASSED!');
 } finally {
   if (notepadProc && !notepadProc.killed) {

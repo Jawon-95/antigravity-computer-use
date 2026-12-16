@@ -11,6 +11,7 @@
     "test:desktop": "node scripts/test-desktop-engine.mjs",
     "test:live": "node scripts/test-live-desktop-ux.mjs",
     "test:e2e": "node scripts/test-e2e-bridge.mjs",
-    "test": "node scripts/test-desktop-engine.mjs && node scripts/test-e2e-bridge.mjs && node scripts/test-live-desktop-ux.mjs"
+    "test:diff": "node scripts/test-browser-diff.mjs",
+    "test": "node scripts/test-desktop-engine.mjs && node scripts/test-e2e-bridge.mjs && node scripts/test-browser-diff.mjs && node scripts/test-live-desktop-ux.mjs"
   }
 }

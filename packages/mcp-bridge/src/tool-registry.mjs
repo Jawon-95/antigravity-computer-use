@@ -512,12 +512,15 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'read_page',
-    description: 'Read a compact semantic accessibility tree with ref_N element IDs from the page (supports Shadow DOM and optional allFrames for cross-origin iframes).',
+    description: 'Read a compact pruned semantic accessibility tree with ref_N IDs (supports Shadow DOM, allFrames iframes, incremental diff mode for token savings, and substring find filter).',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'number' },
         filter: { type: 'string', enum: ['interactive', 'all'] },
+        mode: { type: 'string', enum: ['full', 'diff', 'auto'], description: 'full (default), diff (only added/removed/changed lines since last snapshot), or auto (full on first read of URL, diff thereafter).' },
+        find: { type: 'string', description: 'Optional case-insensitive substring filter returning only matching lines (+parent context) to save tokens on large pages.' },
+        compact: { type: 'boolean', description: 'Default true: prune duplicate nested generic wrappers and empty divs.' },
         depth: { type: 'number' },
         ref_id: { type: 'string', description: 'Optional subtree root ref_N.' },
         max_chars: { type: 'number' },
@@ -542,15 +545,29 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'form_input',
-    description: 'Set the value of a form input/select/checkbox/textarea/contenteditable using its ref_N (React/Vue compatible).',
+    description: 'Set one or many form inputs/selects/checkboxes/textareas/contenteditables in ONE call (React/Vue compatible). Pass either {ref, value} OR {fields: [{ref, value}], submit?, returnDiff?, settleMs?}.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'number' },
-        ref: { type: 'string' },
-        value: { type: 'string', description: 'Value to set (for checkboxes/radios pass "true" or "false").' }
-      },
-      required: ['ref', 'value']
+        ref: { type: 'string', description: 'Single target ref_N (use fields array to fill multiple fields in one call).' },
+        value: { type: 'string', description: 'Value to set (for checkboxes/radios pass "true" or "false").' },
+        fields: {
+          type: 'array',
+          description: 'Batch fill multiple fields in ONE call.',
+          items: {
+            type: 'object',
+            properties: {
+              ref: { type: 'string' },
+              value: { type: 'string' }
+            },
+            required: ['ref', 'value']
+          }
+        },
+        submit: { type: 'string', description: 'Optional submit button ref_N to click via CDP immediately after filling.' },
+        returnDiff: { type: 'boolean', description: 'Return compact incremental page diff after filling/submitting (default true when submit is set).' },
+        settleMs: { type: 'number', description: 'Wait ms before capturing diff (default 450 when submit is set, else 150).' }
+      }
     }
   },
   {
@@ -566,7 +583,7 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'browser_computer',
-    description: 'Control the browser tab via CDP: screenshot, zoom, left_click, double_click, triple_click, right_click, middle_click, hover, mouse_move, left_click_drag, type, key, hold_key, scroll, scroll_to, wait. Accepts either coordinate [x, y] or ref ("ref_N").',
+    description: 'Control the browser tab via CDP: screenshot, zoom, left_click, double_click, triple_click, right_click, middle_click, hover, mouse_move, left_click_drag, type, key, hold_key, scroll, scroll_to, wait. Accepts coordinate [x, y] or ref ("ref_N"). Pass returnDiff: true on click/type/key/scroll to get the compact incremental page diff directly in the same call.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -589,7 +606,9 @@ export const BROWSER_TOOLS = [
         scroll_amount: { type: 'number' },
         region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
         duration: { type: 'number' },
-        repeat: { type: 'number' }
+        repeat: { type: 'number' },
+        returnDiff: { type: 'boolean', description: 'Return compact incremental page diff right after the action (saves a follow-up read_page call and tokens).' },
+        settleMs: { type: 'number', description: 'Wait ms before capturing diff (default 250).' }
       },
       required: ['action']
     }
