@@ -4,119 +4,368 @@
   <meta charset="UTF-8" />
   <title>Antigravity Computer Use</title>
   <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --surface-hover: #f4f4f5;
+      --border: #e4e4e7;
+      --border-strong: #d4d4d8;
+      --text: #18181b;
+      --text-muted: #71717a;
+      --text-subtle: #a1a1aa;
+      --primary-bg: #18181b;
+      --primary-bg-hover: #27272a;
+      --primary-text: #ffffff;
+      --danger-text: #dc2626;
+      --danger-border: #fecaca;
+      --danger-hover-bg: #fef2f2;
+      --switch-off: #d4d4d8;
+      --switch-on: #18181b;
+      --switch-thumb: #ffffff;
+      --dot-ok: #16a34a;
+      --dot-warn: #d97706;
+      --dot-off: #a1a1aa;
+      --dot-err: #dc2626;
+      --focus-ring: rgba(24, 24, 27, 0.14);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141416;
+        --surface: #1b1b1e;
+        --surface-hover: #242428;
+        --border: #27272a;
+        --border-strong: #3f3f46;
+        --text: #f4f4f5;
+        --text-muted: #a1a1aa;
+        --text-subtle: #71717a;
+        --primary-bg: #f4f4f5;
+        --primary-bg-hover: #e4e4e7;
+        --primary-text: #09090b;
+        --danger-text: #f87171;
+        --danger-border: rgba(248, 113, 113, 0.28);
+        --danger-hover-bg: rgba(239, 68, 68, 0.12);
+        --switch-off: #3f3f46;
+        --switch-on: #f4f4f5;
+        --switch-thumb: #141416;
+        --dot-ok: #22c55e;
+        --dot-warn: #f59e0b;
+        --dot-off: #71717a;
+        --dot-err: #f87171;
+        --focus-ring: rgba(244, 244, 245, 0.18);
+      }
+    }
+
     * { box-sizing: border-box; }
+
     body {
       margin: 0;
-      width: 320px;
-      background: #0b0e1a;
-      color: #f1f5f9;
-      font: 13px/1.45 system-ui, -apple-system, sans-serif;
-      padding: 14px;
+      width: 300px;
+      background: var(--bg);
+      color: var(--text);
+      font: 12.5px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
+
     .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 12px;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
     }
-    .title {
-      font-weight: 700;
-      font-size: 14px;
-      background: linear-gradient(90deg, #818cf8, #38bdf8);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
     }
-    .badge {
-      font-size: 11px;
+
+    .brand-name {
+      font-size: 13px;
       font-weight: 600;
-      padding: 2px 9px;
-      border-radius: 999px;
-      background: #1e293b;
-      color: #94a3b8;
+      letter-spacing: -0.01em;
     }
-    .badge.connected { background: rgba(99, 102, 241, 0.25); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
-    .badge.connecting { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
-    .card {
-      background: #13182b;
-      border: 1px solid #252f4d;
-      border-radius: 10px;
-      padding: 10px 12px;
-      margin-bottom: 10px;
+
+    .brand-ver {
+      font-size: 11px;
+      color: var(--text-subtle);
+      font-variant-numeric: tabular-nums;
     }
-    label {
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dot-off);
+      flex-shrink: 0;
+    }
+
+    .status.connected { color: var(--text); }
+    .status.connected .dot { background: var(--dot-ok); }
+    .status.connecting .dot {
+      background: var(--dot-warn);
+      animation: pulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .content {
+      padding: 12px 14px;
+    }
+
+    .field-label {
       display: block;
       font-size: 11px;
-      color: #94a3b8;
-      margin-bottom: 4px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 5px;
     }
-    input[type="text"] {
+
+    .url-input {
       width: 100%;
-      background: #090c17;
-      border: 1px solid #334155;
+      height: 30px;
+      padding: 0 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
       border-radius: 6px;
-      color: #f8fafc;
-      padding: 6px 8px;
-      font-family: ui-monospace, monospace;
-      font-size: 12px;
+      color: var(--text);
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+      outline: none;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
     }
-    .row {
+
+    .url-input:hover { border-color: var(--border-strong); }
+    .url-input:focus {
+      border-color: var(--text-muted);
+      box-shadow: 0 0 0 2px var(--focus-ring);
+    }
+
+    .settings {
+      margin-top: 12px;
+      border-top: 1px solid var(--border);
+      padding-top: 6px;
+    }
+
+    .setting-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-top: 8px;
-    }
-    .row label { margin: 0; color: #e2e8f0; font-size: 12px; }
-    .actions {
-      display: flex;
-      gap: 8px;
-      margin-top: 10px;
-    }
-    button {
-      flex: 1;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-weight: 600;
-      font-size: 12px;
+      gap: 12px;
+      padding: 6px 0;
       cursor: pointer;
+      user-select: none;
     }
-    .btn-primary { background: linear-gradient(135deg, #6366f1, #38bdf8); color: #fff; }
-    .btn-primary:hover { filter: brightness(1.08); }
-    .btn-danger { background: #dc2626; color: #fff; }
-    .btn-danger:hover { background: #b91c1c; }
-    .meta {
+
+    .setting-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .setting-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .setting-desc {
       font-size: 11px;
-      color: #94a3b8;
-      margin-top: 8px;
+      color: var(--text-muted);
+    }
+
+    /* Minimalist toggle switch */
+    .switch {
+      position: relative;
+      width: 30px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      background: var(--switch-off);
+      border-radius: 999px;
+      transition: background 140ms ease;
+    }
+
+    .switch-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--switch-thumb);
+      transition: transform 140ms ease;
+    }
+
+    .switch input:checked + .switch-track {
+      background: var(--switch-on);
+    }
+
+    .switch input:checked + .switch-track::after {
+      transform: translateX(13px);
+    }
+
+    .switch input:focus-visible + .switch-track {
+      box-shadow: 0 0 0 2px var(--focus-ring);
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    button {
+      height: 31px;
+      padding: 0 10px;
+      border-radius: 6px;
+      font: 500 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease, transform 80ms ease;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    .btn-primary {
+      background: var(--primary-bg);
+      color: var(--primary-text);
+      border: 1px solid transparent;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-bg-hover);
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger-text);
+      border: 1px solid var(--danger-border);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--danger-hover-bg);
+    }
+
+    .footer {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 11px;
+      color: var(--text-muted);
+      min-height: 31px;
+    }
+
+    .footer-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: none;
+    }
+
+    .footer.is-ok .footer-dot { display: inline-block; background: var(--dot-ok); }
+    .footer.is-err .footer-dot { display: inline-block; background: var(--dot-err); }
+    .footer.is-info .footer-dot { display: inline-block; background: var(--dot-warn); }
+    .footer.is-ok { color: var(--text); }
+    .footer.is-err { color: var(--danger-text); }
+
+    .footer-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   </style>
 </head>
 <body>
   <div class="header">
-    <div class="title">✦ Antigravity Computer Use</div>
-    <span id="statusBadge" class="badge">Disconnected</span>
-  </div>
-
-  <div class="card">
-    <label for="bridgeUrl">Local Bridge WebSocket URL (Zero Login)</label>
-    <input id="bridgeUrl" type="text" placeholder="ws://127.0.0.1:18792" />
-
-    <div class="row">
-      <label for="visualToggle">Aurora Glow &amp; Virtual Cursor</label>
-      <input id="visualToggle" type="checkbox" checked />
+    <div class="brand">
+      <span class="brand-name">Antigravity</span>
+      <span id="versionLabel" class="brand-ver">v1.0</span>
     </div>
-    <div class="row">
-      <label for="groupToggle">Isolate Tasks in Antigravity Tab Group</label>
-      <input id="groupToggle" type="checkbox" checked />
+    <div id="statusBadge" class="status">
+      <span class="dot"></span>
+      <span id="statusText">Disconnected</span>
     </div>
   </div>
 
-  <div class="actions">
-    <button id="saveBtn" class="btn-primary">Save &amp; Reconnect</button>
-    <button id="stopBtn" class="btn-danger">Stop &amp; Detach</button>
+  <div class="content">
+    <label class="field-label" for="bridgeUrl">Bridge URL</label>
+    <input id="bridgeUrl" class="url-input" type="text" spellcheck="false" autocomplete="off" placeholder="ws://127.0.0.1:18792" />
+
+    <div class="settings">
+      <label class="setting-row" for="visualToggle">
+        <span class="setting-text">
+          <span class="setting-title">Visual indicator</span>
+          <span class="setting-desc">Virtual cursor &amp; page border</span>
+        </span>
+        <span class="switch">
+          <input id="visualToggle" type="checkbox" checked />
+          <span class="switch-track"></span>
+        </span>
+      </label>
+
+      <label class="setting-row" for="groupToggle">
+        <span class="setting-text">
+          <span class="setting-title">Background tab group</span>
+          <span class="setting-desc">Isolate tasks in Antigravity group</span>
+        </span>
+        <span class="switch">
+          <input id="groupToggle" type="checkbox" checked />
+          <span class="switch-track"></span>
+        </span>
+      </label>
+    </div>
+
+    <div class="actions">
+      <button id="saveBtn" class="btn-primary" type="button">Save &amp; Reconnect</button>
+      <button id="stopBtn" class="btn-danger" type="button">Stop &amp; Detach</button>
+    </div>
   </div>
 
-  <div id="metaInfo" class="meta">Attached tabs: 0</div>
+  <div id="footerBar" class="footer">
+    <span class="footer-dot"></span>
+    <span id="footerText" class="footer-text">0 attached tabs</span>
+  </div>
+
   <script src="popup.js"></script>
 </body>
 </html>

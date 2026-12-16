@@ -158,25 +158,71 @@ function sendWs(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
 
-async function connectBridge() {
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-  await loadConfig();
-  wsState = 'connecting';
-  updateBadge();
+let wsConnectWaiters = [];
 
+function resolveConnectWaiters(result) {
+  if (wsConnectWaiters.length === 0) return;
+  const waiters = wsConnectWaiters;
+  wsConnectWaiters = [];
+  for (const fn of waiters) {
+    try { fn(result); } catch {}
+  }
+}
+
+function isValidBridgeUrl(url) {
   try {
-    ws = new WebSocket(config.bridgeUrl);
+    const u = new URL(String(url || '').trim());
+    return u.protocol === 'ws:' || u.protocol === 'wss:';
   } catch {
+    return false;
+  }
+}
+
+async function connectBridge({ force = false } = {}) {
+  if (!force && ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  if (force && ws) {
+    const old = ws;
+    ws = null;
+    old.onopen = null;
+    old.onmessage = null;
+    old.onerror = null;
+    old.onclose = null;
+    try { old.close(); } catch {}
+  }
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  await loadConfig();
+  if (!isValidBridgeUrl(config.bridgeUrl)) {
     wsState = 'disconnected';
     updateBadge();
+    resolveConnectWaiters({ ok: false, wsState, error: 'Invalid WebSocket URL (must start with ws:// or wss://)' });
+    return;
+  }
+  wsState = 'connecting';
+  updateBadge();
+  const startedAt = Date.now();
+
+  let socket;
+  try {
+    socket = new WebSocket(config.bridgeUrl);
+    ws = socket;
+  } catch (err) {
+    ws = null;
+    wsState = 'disconnected';
+    updateBadge();
+    resolveConnectWaiters({ ok: false, wsState, error: err?.message || 'Failed to open WebSocket' });
     scheduleReconnect();
     return;
   }
 
-  ws.onopen = async () => {
+  socket.onopen = async () => {
+    if (ws !== socket) return;
     wsState = 'connected';
     reconnectDelayMs = 1000;
     updateBadge();
+    resolveConnectWaiters({ ok: true, wsState, latencyMs: Math.max(1, Date.now() - startedAt) });
     const tabs = await chrome.tabs.query({}).catch(() => []);
     const active = tabs.find((t) => t.active);
     sendWs({
@@ -190,7 +236,8 @@ async function connectBridge() {
     });
   };
 
-  ws.onmessage = async (event) => {
+  socket.onmessage = async (event) => {
+    if (ws !== socket) return;
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === 'ping') { sendWs({ type: 'pong', ts: Date.now() }); return; }
@@ -209,13 +256,36 @@ async function connectBridge() {
     }
   };
 
-  ws.onerror = () => {};
-  ws.onclose = () => {
+  socket.onerror = () => {
+    if (ws !== socket) return;
+  };
+  socket.onclose = () => {
+    if (ws !== socket) return;
     ws = null;
     wsState = 'disconnected';
     updateBadge();
+    resolveConnectWaiters({ ok: false, wsState, error: 'Bridge unreachable (is Antigravity MCP running?)' });
     scheduleReconnect();
   };
+}
+
+function reconnectAndWait(timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      wsConnectWaiters = wsConnectWaiters.filter((fn) => fn !== done);
+      done({ ok: wsState === 'connected', wsState, error: wsState === 'connected' ? undefined : 'Connection timed out' });
+    }, timeoutMs);
+    wsConnectWaiters.push(done);
+    reconnectDelayMs = 500;
+    connectBridge({ force: true });
+  });
 }
 
 chrome.alarms.create('agy-keepalive', { periodInMinutes: 0.4 });
@@ -324,40 +394,61 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'EMERGENCY_STOP') {
     emergencyStopped = true;
     sendWs({ type: 'emergency_stop', ts: Date.now() });
-    detachAllDebuggers().finally(() => sendResponse({ ok: true }));
+    detachAllDebuggers()
+      .then((res) => sendResponse({ ok: true, ...res }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
     return true;
   }
   if (msg.type === 'GET_STATUS') {
     const attachedTabs = [];
     for (const [tid, st] of tabState.entries()) if (st.attached) attachedTabs.push(tid);
-    sendResponse({ wsState, config, attachedTabs, agentGroupId, agentTabId, emergencyStopped });
+    sendResponse({
+      wsState,
+      config,
+      attachedTabs,
+      agentTabCount: agentTabIds.size,
+      agentGroupId,
+      agentTabId,
+      emergencyStopped,
+      version: chrome.runtime.getManifest().version,
+    });
     return;
   }
   if (msg.type === 'UPDATE_CONFIG') {
-    const next = { ...config, ...(msg.config || {}) };
+    const incoming = msg.config || {};
+    const nextUrl = incoming.bridgeUrl !== undefined ? String(incoming.bridgeUrl).trim() : config.bridgeUrl;
+    if (!isValidBridgeUrl(nextUrl)) {
+      sendResponse({ ok: false, error: 'URL must start with ws:// or wss://' });
+      return;
+    }
+    const next = {
+      ...config,
+      ...incoming,
+      bridgeUrl: nextUrl,
+    };
     const urlChanged = next.bridgeUrl !== config.bridgeUrl;
+    const shouldReconnect = msg.reconnect === true || urlChanged;
     config = next;
-    chrome.storage.local.set(config).then(() => {
-      if (urlChanged) {
-        if (ws) { try { ws.close(); } catch {} ws = null; }
-        reconnectDelayMs = 500;
-        connectBridge();
-      }
+    chrome.storage.local.set(config).then(async () => {
       chrome.tabs.query({}).then((tabs) => {
         for (const t of tabs) {
           if (t.id) chrome.tabs.sendMessage(t.id, { type: 'AGY_SET_ENABLED', enabled: config.visualIndicator }).catch(() => {});
         }
-      });
-      sendResponse({ ok: true, config });
+      }).catch(() => {});
+      if (shouldReconnect) {
+        const conn = await reconnectAndWait(3000);
+        sendResponse({ ok: conn.ok, config, wsState: conn.wsState, latencyMs: conn.latencyMs, error: conn.error });
+      } else {
+        sendResponse({ ok: true, config, wsState });
+      }
+    }).catch((err) => {
+      sendResponse({ ok: false, error: err?.message || 'Failed to save config' });
     });
     return true;
   }
   if (msg.type === 'RECONNECT') {
-    if (ws) { try { ws.close(); } catch {} ws = null; }
-    reconnectDelayMs = 500;
-    connectBridge();
-    sendResponse({ ok: true });
-    return;
+    reconnectAndWait(3000).then((conn) => sendResponse(conn));
+    return true;
   }
 });
 
@@ -447,13 +538,24 @@ async function ensureDebugger(tabId) {
 }
 
 async function detachAllDebuggers() {
+  let detachedCount = 0;
+  const hiddenTabs = new Set();
   for (const [tid, st] of tabState.entries()) {
     if (st.attached) {
       await chrome.debugger.detach({ tabId: tid }).catch(() => {});
       st.attached = false;
+      detachedCount++;
     }
+    hiddenTabs.add(tid);
     chrome.tabs.sendMessage(tid, { type: 'AGY_HIDE_INDICATOR' }).catch(() => {});
   }
+  for (const tid of agentTabIds) {
+    if (!hiddenTabs.has(tid)) {
+      chrome.tabs.sendMessage(tid, { type: 'AGY_HIDE_INDICATOR' }).catch(() => {});
+    }
+  }
+  await setGroupWorkingState(false);
+  return { detachedCount };
 }
 
 async function cdp(tabId, method, params = {}) {
