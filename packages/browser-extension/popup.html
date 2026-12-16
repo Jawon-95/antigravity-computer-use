@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Open Computer Use Bridge</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 310px;
+      background: #141418;
+      color: #f1f5f9;
+      font: 13px/1.45 system-ui, -apple-system, sans-serif;
+      padding: 14px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #334155;
+      color: #cbd5e1;
+    }
+    .badge.connected { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .badge.connecting { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .card {
+      background: #1e1e24;
+      border: 1px solid #2e2e38;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+    input[type="text"] {
+      width: 100%;
+      background: #0f1014;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      color: #f8fafc;
+      padding: 6px 8px;
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 8px;
+    }
+    .row label { margin: 0; color: #e2e8f0; font-size: 12px; }
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    button {
+      flex: 1;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-primary { background: #d97757; color: #fff; }
+    .btn-primary:hover { background: #c26546; }
+    .btn-danger { background: #ef4444; color: #fff; }
+    .btn-danger:hover { background: #dc2626; }
+    .meta {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">Open Computer Use</div>
+    <span id="statusBadge" class="badge">Disconnected</span>
+  </div>
+
+  <div class="card">
+    <label for="bridgeUrl">Local Bridge WebSocket URL (No Login Required)</label>
+    <input id="bridgeUrl" type="text" placeholder="ws://127.0.0.1:18792" />
+
+    <div class="row">
+      <label for="visualToggle">Visual Glow &amp; Phantom Cursor</label>
+      <input id="visualToggle" type="checkbox" checked />
+    </div>
+    <div class="row">
+      <label for="groupToggle">Isolate New Tabs in Agent Group</label>
+      <input id="groupToggle" type="checkbox" checked />
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="saveBtn" class="btn-primary">Save &amp; Reconnect</button>
+    <button id="stopBtn" class="btn-danger">Stop &amp; Detach</button>
+  </div>
+
+  <div id="metaInfo" class="meta">Attached tabs: 0</div>
+  <script src="popup.js"></script>
+</body>
+</html>

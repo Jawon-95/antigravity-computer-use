@@ -1,0 +1,1066 @@
+// Open Computer Use — Login-Free MV3 Service Worker
+// Connects directly to local WebSocket Bridge (default ws://127.0.0.1:18792) with zero login required.
+
+const DEFAULT_CONFIG = {
+  bridgeUrl: 'ws://127.0.0.1:18792',
+  visualIndicator: true,
+  autoTabGroup: true,
+};
+
+let config = { ...DEFAULT_CONFIG };
+let ws = null;
+let wsState = 'disconnected'; // 'disconnected' | 'connecting' | 'connected'
+let reconnectDelayMs = 1000;
+let reconnectTimer = null;
+let emergencyStopped = false;
+let agentGroupId = null;
+
+// Per-tab debugger & telemetry state
+// tabId -> { attached, consoleLogs[], networkRequests[], dialog, lastShot: { blob, fullW, fullH, imgW, imgH, vpW, vpH, scaleX, scaleY } }
+const tabState = new Map();
+
+function getTabState(tabId) {
+  let st = tabState.get(tabId);
+  if (!st) {
+    st = {
+      attached: false,
+      consoleLogs: [],
+      networkRequests: [],
+      networkById: new Map(),
+      dialog: null,
+      lastShot: null,
+    };
+    tabState.set(tabId, st);
+  }
+  return st;
+}
+
+async function loadConfig() {
+  try {
+    const saved = await chrome.storage.local.get(['bridgeUrl', 'visualIndicator', 'autoTabGroup']);
+    config = {
+      bridgeUrl: saved.bridgeUrl || DEFAULT_CONFIG.bridgeUrl,
+      visualIndicator: saved.visualIndicator !== undefined ? !!saved.visualIndicator : DEFAULT_CONFIG.visualIndicator,
+      autoTabGroup: saved.autoTabGroup !== undefined ? !!saved.autoTabGroup : DEFAULT_CONFIG.autoTabGroup,
+    };
+  } catch {}
+}
+
+function updateBadge() {
+  const color = wsState === 'connected' ? '#10b981' : wsState === 'connecting' ? '#f59e0b' : '#64748b';
+  const text = wsState === 'connected' ? 'ON' : '';
+  chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
+  chrome.action.setBadgeText({ text }).catch(() => {});
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectBridge();
+  }, reconnectDelayMs);
+  reconnectDelayMs = Math.min(5000, Math.round(reconnectDelayMs * 1.5));
+}
+
+function sendWs(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(obj));
+  }
+}
+
+async function connectBridge() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
+  await loadConfig();
+  wsState = 'connecting';
+  updateBadge();
+
+  try {
+    ws = new WebSocket(config.bridgeUrl);
+  } catch {
+    wsState = 'disconnected';
+    updateBadge();
+    scheduleReconnect();
+    return;
+  }
+
+  ws.onopen = async () => {
+    wsState = 'connected';
+    reconnectDelayMs = 1000;
+    updateBadge();
+    const tabs = await chrome.tabs.query({}).catch(() => []);
+    const active = tabs.find((t) => t.active);
+    sendWs({
+      type: 'hello',
+      extensionVersion: chrome.runtime.getManifest().version,
+      userAgent: navigator.userAgent,
+      tabsCount: tabs.length,
+      activeTabId: active ? active.id : null,
+    });
+  };
+
+  ws.onmessage = async (event) => {
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (msg.type === 'ping') {
+      sendWs({ type: 'pong', ts: Date.now() });
+      return;
+    }
+    if (msg.type === 'tool_call') {
+      const { id, tool, params } = msg;
+      try {
+        emergencyStopped = false;
+        const result = await handleToolCall(tool, params || {});
+        sendWs({ type: 'tool_result', id, ok: true, result });
+      } catch (err) {
+        sendWs({ type: 'tool_result', id, ok: false, error: err?.message || String(err) });
+      }
+    }
+  };
+
+  ws.onerror = () => {};
+
+  ws.onclose = () => {
+    ws = null;
+    wsState = 'disconnected';
+    updateBadge();
+    scheduleReconnect();
+  };
+}
+
+// Keep MV3 Service Worker alive & auto-reconnecting
+chrome.alarms.create('ocu-keepalive', { periodInMinutes: 0.4 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'ocu-keepalive') {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      connectBridge();
+    } else {
+      sendWs({ type: 'heartbeat', ts: Date.now() });
+    }
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  loadConfig().then(connectBridge);
+});
+chrome.runtime.onStartup.addListener(() => {
+  loadConfig().then(connectBridge);
+});
+loadConfig().then(connectBridge);
+
+// Debugger event listeners
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  const tabId = source.tabId;
+  if (!tabId) return;
+  const st = getTabState(tabId);
+
+  if (method === 'Runtime.consoleAPICalled') {
+    const text = (params.args || []).map((a) => a.value !== undefined ? String(a.value) : (a.description || a.type)).join(' ');
+    st.consoleLogs.push({
+      type: params.type || 'log',
+      text,
+      ts: Date.now(),
+    });
+    if (st.consoleLogs.length > 200) st.consoleLogs.shift();
+  } else if (method === 'Runtime.exceptionThrown') {
+    const ex = params.exceptionDetails || {};
+    st.consoleLogs.push({
+      type: 'exception',
+      text: ex.exception?.description || ex.text || 'Uncaught exception',
+      url: ex.url,
+      line: ex.lineNumber,
+      ts: Date.now(),
+    });
+    if (st.consoleLogs.length > 200) st.consoleLogs.shift();
+  } else if (method === 'Network.requestWillBeSent') {
+    const entry = {
+      requestId: params.requestId,
+      url: params.request?.url,
+      method: params.request?.method,
+      resourceType: params.type,
+      status: null,
+      failed: false,
+      ts: Date.now(),
+    };
+    st.networkById.set(params.requestId, entry);
+    st.networkRequests.push(entry);
+    if (st.networkRequests.length > 200) {
+      const removed = st.networkRequests.shift();
+      if (removed) st.networkById.delete(removed.requestId);
+    }
+  } else if (method === 'Network.responseReceived') {
+    const entry = st.networkById.get(params.requestId);
+    if (entry) {
+      entry.status = params.response?.status;
+      entry.statusText = params.response?.statusText;
+      entry.mimeType = params.response?.mimeType;
+    }
+  } else if (method === 'Network.loadingFailed') {
+    const entry = st.networkById.get(params.requestId);
+    if (entry) {
+      entry.failed = true;
+      entry.errorText = params.errorText;
+    }
+  } else if (method === 'Page.javascriptDialogOpening') {
+    st.dialog = {
+      type: params.type,
+      message: params.message,
+      defaultPrompt: params.defaultPrompt,
+      url: params.url,
+    };
+  } else if (method === 'Page.javascriptDialogClosed') {
+    st.dialog = null;
+  }
+});
+
+chrome.debugger.onDetach.addListener((source) => {
+  const st = tabState.get(source.tabId);
+  if (st) st.attached = false;
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabState.delete(tabId);
+});
+
+// Popup & content-script messages
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'EMERGENCY_STOP') {
+    emergencyStopped = true;
+    sendWs({ type: 'emergency_stop', ts: Date.now() });
+    detachAllDebuggers().finally(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'GET_STATUS') {
+    const attachedTabs = [];
+    for (const [tid, st] of tabState.entries()) {
+      if (st.attached) attachedTabs.push(tid);
+    }
+    sendResponse({
+      wsState,
+      config,
+      attachedTabs,
+      emergencyStopped,
+    });
+    return;
+  }
+  if (msg.type === 'UPDATE_CONFIG') {
+    const next = { ...config, ...(msg.config || {}) };
+    const urlChanged = next.bridgeUrl !== config.bridgeUrl;
+    config = next;
+    chrome.storage.local.set(config).then(() => {
+      if (urlChanged) {
+        if (ws) { try { ws.close(); } catch {} ws = null; }
+        reconnectDelayMs = 500;
+        connectBridge();
+      }
+      chrome.tabs.query({}).then((tabs) => {
+        for (const t of tabs) {
+          if (t.id) chrome.tabs.sendMessage(t.id, { type: 'OCU_SET_ENABLED', enabled: config.visualIndicator }).catch(() => {});
+        }
+      });
+      sendResponse({ ok: true, config });
+    });
+    return true;
+  }
+  if (msg.type === 'RECONNECT') {
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    reconnectDelayMs = 500;
+    connectBridge();
+    sendResponse({ ok: true });
+    return;
+  }
+});
+
+// ----------------- Core Helpers -----------------
+
+async function resolveTabId(tabId) {
+  if (typeof tabId === 'number' && tabId > 0) {
+    return tabId;
+  }
+  const active = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (active.length > 0 && active[0].id) return active[0].id;
+  const anyTabs = await chrome.tabs.query({});
+  if (anyTabs.length > 0 && anyTabs[0].id) return anyTabs[0].id;
+  throw new Error('No open browser tab available. Call tabs_create_mcp first.');
+}
+
+async function ensureDebugger(tabId) {
+  const st = getTabState(tabId);
+  if (st.attached) return st;
+  try {
+    await chrome.debugger.attach({ tabId }, '1.3');
+  } catch (err) {
+    if (!String(err?.message || err).includes('Another debugger is already attached')) {
+      throw err;
+    }
+  }
+  st.attached = true;
+  await cdp(tabId, 'Page.enable').catch(() => {});
+  await cdp(tabId, 'Runtime.enable').catch(() => {});
+  await cdp(tabId, 'Network.enable').catch(() => {});
+  await cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  return st;
+}
+
+async function detachAllDebuggers() {
+  for (const [tid, st] of tabState.entries()) {
+    if (st.attached) {
+      await chrome.debugger.detach({ tabId: tid }).catch(() => {});
+      st.attached = false;
+    }
+    chrome.tabs.sendMessage(tid, { type: 'OCU_HIDE_INDICATOR' }).catch(() => {});
+  }
+}
+
+async function cdp(tabId, method, params = {}) {
+  return chrome.debugger.sendCommand({ tabId }, method, params);
+}
+
+async function ensureContentScripts(tabId) {
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => Boolean(window.__ocuBridge && window.__ocuVisualIndicator),
+    });
+    if (res && res[0] && res[0].result) return;
+  } catch {}
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ['content/accessibility-tree.js', 'content/visual-indicator.js'],
+  });
+}
+
+async function sendIndicator(tabId, payload) {
+  try {
+    await chrome.tabs.sendMessage(tabId, { ...payload, enabled: config.visualIndicator });
+  } catch {}
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function checkStopped() {
+  if (emergencyStopped) {
+    throw new Error('Aborted by user Emergency Stop');
+  }
+}
+
+// ----------------- Key Mapping for CDP -----------------
+
+const KEY_DEFS = {
+  enter: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' },
+  return: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' },
+  escape: { key: 'Escape', code: 'Escape', vk: 27 },
+  esc: { key: 'Escape', code: 'Escape', vk: 27 },
+  backspace: { key: 'Backspace', code: 'Backspace', vk: 8 },
+  tab: { key: 'Tab', code: 'Tab', vk: 9 },
+  space: { key: ' ', code: 'Space', vk: 32, text: ' ' },
+  delete: { key: 'Delete', code: 'Delete', vk: 46 },
+  del: { key: 'Delete', code: 'Delete', vk: 46 },
+  insert: { key: 'Insert', code: 'Insert', vk: 45 },
+  home: { key: 'Home', code: 'Home', vk: 36 },
+  end: { key: 'End', code: 'End', vk: 35 },
+  pageup: { key: 'PageUp', code: 'PageUp', vk: 33 },
+  page_up: { key: 'PageUp', code: 'PageUp', vk: 33 },
+  pagedown: { key: 'PageDown', code: 'PageDown', vk: 34 },
+  page_down: { key: 'PageDown', code: 'PageDown', vk: 34 },
+  arrowup: { key: 'ArrowUp', code: 'ArrowUp', vk: 38 },
+  up: { key: 'ArrowUp', code: 'ArrowUp', vk: 38 },
+  arrowdown: { key: 'ArrowDown', code: 'ArrowDown', vk: 40 },
+  down: { key: 'ArrowDown', code: 'ArrowDown', vk: 40 },
+  arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft', vk: 37 },
+  left: { key: 'ArrowLeft', code: 'ArrowLeft', vk: 37 },
+  arrowright: { key: 'ArrowRight', code: 'ArrowRight', vk: 39 },
+  right: { key: 'ArrowRight', code: 'ArrowRight', vk: 39 },
+  f1: { key: 'F1', code: 'F1', vk: 112 },
+  f2: { key: 'F2', code: 'F2', vk: 113 },
+  f3: { key: 'F3', code: 'F3', vk: 114 },
+  f4: { key: 'F4', code: 'F4', vk: 115 },
+  f5: { key: 'F5', code: 'F5', vk: 116 },
+  f6: { key: 'F6', code: 'F6', vk: 117 },
+  f7: { key: 'F7', code: 'F7', vk: 118 },
+  f8: { key: 'F8', code: 'F8', vk: 119 },
+  f9: { key: 'F9', code: 'F9', vk: 120 },
+  f10: { key: 'F10', code: 'F10', vk: 121 },
+  f11: { key: 'F11', code: 'F11', vk: 122 },
+  f12: { key: 'F12', code: 'F12', vk: 123 },
+};
+
+const MOD_BITS = {
+  alt: 1, option: 1,
+  ctrl: 2, control: 2,
+  meta: 4, cmd: 4, command: 4, super: 4, win: 4,
+  shift: 8,
+};
+
+function parseKeyCombo(combo) {
+  const parts = String(combo || '').split('+').map((p) => p.trim()).filter(Boolean);
+  let modifiers = 0;
+  let mainToken = '';
+  for (const p of parts) {
+    const low = p.toLowerCase();
+    if (MOD_BITS[low] && parts.length > 1) {
+      modifiers |= MOD_BITS[low];
+    } else {
+      mainToken = p;
+    }
+  }
+  const lowMain = mainToken.toLowerCase();
+  if (KEY_DEFS[lowMain]) {
+    return { ...KEY_DEFS[lowMain], modifiers };
+  }
+  if (mainToken.length === 1) {
+    const ch = mainToken;
+    const upper = ch.toUpperCase();
+    const isLetter = upper >= 'A' && upper <= 'Z';
+    const isDigit = ch >= '0' && ch <= '9';
+    return {
+      key: ch,
+      code: isLetter ? `Key${upper}` : isDigit ? `Digit${ch}` : '',
+      vk: upper.charCodeAt(0),
+      text: modifiers === 0 || modifiers === 8 ? ch : undefined,
+      modifiers,
+    };
+  }
+  return { key: mainToken, code: mainToken, vk: 0, modifiers };
+}
+
+function modifiersToMask(mods) {
+  if (!mods) return 0;
+  const arr = Array.isArray(mods) ? mods : String(mods).split('+');
+  let mask = 0;
+  for (const m of arr) {
+    const bit = MOD_BITS[String(m).trim().toLowerCase()];
+    if (bit) mask |= bit;
+  }
+  return mask;
+}
+
+// ----------------- Image Helpers (OffscreenCanvas in SW) -----------------
+
+function base64ToBlob(base64, mimeType) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType });
+}
+
+async function blobToBase64(blob) {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function captureAndScale(tabId, { maxWidth = 1280, maxHeight = 800, format = 'jpeg', quality = 85 } = {}) {
+  const st = await ensureDebugger(tabId);
+  await ensureContentScripts(tabId).catch(() => {});
+
+  // Hide overlay before capture so screenshot is 100% clean
+  await sendIndicator(tabId, { type: 'OCU_HIDE_FOR_SCREENSHOT' });
+  await sleep(25);
+
+  let shot;
+  let metrics;
+  try {
+    const [{ data }, vpRes] = await Promise.all([
+      cdp(tabId, 'Page.captureScreenshot', { format: 'png' }),
+      cdp(tabId, 'Runtime.evaluate', {
+        expression: 'JSON.stringify({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 })',
+        returnByValue: true,
+      }),
+    ]);
+    shot = data;
+    metrics = JSON.parse(vpRes?.result?.value || '{"w":1280,"h":720,"dpr":1}');
+  } finally {
+    await sendIndicator(tabId, { type: 'OCU_SHOW_AFTER_SCREENSHOT' });
+  }
+
+  const fullBlob = base64ToBlob(shot, 'image/png');
+  const bitmap = await createImageBitmap(fullBlob);
+  const fullW = bitmap.width;
+  const fullH = bitmap.height;
+  const vpW = metrics.w || fullW;
+  const vpH = metrics.h || fullH;
+
+  let ratio = 1;
+  if (maxWidth > 0 && fullW > maxWidth) ratio = Math.min(ratio, maxWidth / fullW);
+  if (maxHeight > 0 && fullH > maxHeight) ratio = Math.min(ratio, maxHeight / fullH);
+
+  const imgW = Math.max(1, Math.round(fullW * ratio));
+  const imgH = Math.max(1, Math.round(fullH * ratio));
+
+  const canvas = new OffscreenCanvas(imgW, imgH);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0, imgW, imgH);
+  bitmap.close();
+
+  const outMime = format === 'png' ? 'image/png' : 'image/jpeg';
+  const outBlob = await canvas.convertToBlob({
+    type: outMime,
+    quality: format === 'png' ? undefined : Math.max(0.2, Math.min(1, quality / 100)),
+  });
+  const imageBase64 = await blobToBase64(outBlob);
+
+  // Store full-res blob + exact mapping from returned image coords to CSS viewport coords
+  st.lastShot = {
+    fullBlob,
+    fullW,
+    fullH,
+    imgW,
+    imgH,
+    vpW,
+    vpH,
+    scaleToVpX: vpW / imgW,
+    scaleToVpY: vpH / imgH,
+    scaleToFullX: fullW / imgW,
+    scaleToFullY: fullH / imgH,
+  };
+
+  return {
+    tabId,
+    imageBase64,
+    mimeType: outMime,
+    imageWidth: imgW,
+    imageHeight: imgH,
+    viewportWidth: vpW,
+    viewportHeight: vpH,
+    scaleToViewportX: st.lastShot.scaleToVpX,
+    scaleToViewportY: st.lastShot.scaleToVpY,
+  };
+}
+
+async function zoomRegion(tabId, region, { maxWidth = 1280, format = 'png', quality = 92 } = {}) {
+  const st = getTabState(tabId);
+  if (!st.lastShot) {
+    throw new Error('No screenshot cached for this tab. Take a screenshot first.');
+  }
+  if (!Array.isArray(region) || region.length !== 4) {
+    throw new Error('region must be [x0, y0, x1, y1]');
+  }
+  const ls = st.lastShot;
+  const x0 = Math.max(0, Math.min(ls.fullW - 1, Math.floor(region[0] * ls.scaleToFullX)));
+  const y0 = Math.max(0, Math.min(ls.fullH - 1, Math.floor(region[1] * ls.scaleToFullY)));
+  const x1 = Math.max(x0 + 1, Math.min(ls.fullW, Math.ceil(region[2] * ls.scaleToFullX)));
+  const y1 = Math.max(y0 + 1, Math.min(ls.fullH, Math.ceil(region[3] * ls.scaleToFullY)));
+  const cw = x1 - x0;
+  const ch = y1 - y0;
+
+  const bitmap = await createImageBitmap(ls.fullBlob);
+  let outW = cw;
+  let outH = ch;
+  if (maxWidth > 0 && Math.max(cw, ch) > maxWidth) {
+    const r = maxWidth / Math.max(cw, ch);
+    outW = Math.max(1, Math.round(cw * r));
+    outH = Math.max(1, Math.round(ch * r));
+  }
+  const canvas = new OffscreenCanvas(outW, outH);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, x0, y0, cw, ch, 0, 0, outW, outH);
+  bitmap.close();
+
+  const outMime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  const outBlob = await canvas.convertToBlob({
+    type: outMime,
+    quality: format === 'jpeg' ? Math.max(0.2, Math.min(1, quality / 100)) : undefined,
+  });
+
+  return {
+    tabId,
+    imageBase64: await blobToBase64(outBlob),
+    mimeType: outMime,
+    cropWidth: outW,
+    cropHeight: outH,
+    region,
+    coordinateFrame: { width: ls.imgW, height: ls.imgH },
+  };
+}
+
+async function resolvePoint(tabId, params) {
+  if (params.ref) {
+    await ensureContentScripts(tabId);
+    const res = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (ref) => window.__ocuBridge.getElementCenter(ref, { scrollIntoView: true }),
+      args: [params.ref],
+    });
+    const info = res?.[0]?.result;
+    if (!info || info.error) {
+      throw new Error(info?.error || `Failed to resolve ref '${params.ref}'`);
+    }
+    return { x: info.x, y: info.y, label: info.name || info.role || params.ref };
+  }
+  if (Array.isArray(params.coordinate) && params.coordinate.length === 2) {
+    const st = getTabState(tabId);
+    const sx = st.lastShot && !params.raw ? st.lastShot.scaleToVpX : 1;
+    const sy = st.lastShot && !params.raw ? st.lastShot.scaleToVpY : 1;
+    return {
+      x: Math.round(params.coordinate[0] * sx),
+      y: Math.round(params.coordinate[1] * sy),
+      label: '',
+    };
+  }
+  return null;
+}
+
+// ----------------- Tool Dispatcher -----------------
+
+async function handleToolCall(tool, params) {
+  checkStopped();
+
+  switch (tool) {
+    case 'tabs_context_mcp': {
+      const tabs = await chrome.tabs.query({});
+      let groups = [];
+      try {
+        groups = await chrome.tabGroups.query({});
+      } catch {}
+      return {
+        agentGroupId,
+        groups: groups.map((g) => ({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed })),
+        tabs: tabs.map((t) => ({
+          tabId: t.id,
+          windowId: t.windowId,
+          title: t.title,
+          url: t.url,
+          active: t.active,
+          groupId: t.groupId,
+          attached: !!tabState.get(t.id)?.attached,
+        })),
+      };
+    }
+
+    case 'tabs_create_mcp': {
+      const url = params.url || 'about:blank';
+      const tab = await chrome.tabs.create({ url, active: params.active !== false });
+      if (config.autoTabGroup && tab.id) {
+        try {
+          if (agentGroupId !== null) {
+            try {
+              await chrome.tabs.group({ tabIds: [tab.id], groupId: agentGroupId });
+            } catch {
+              agentGroupId = await chrome.tabs.group({ tabIds: [tab.id] });
+              await chrome.tabGroups.update(agentGroupId, { title: 'Agent', color: 'orange' });
+            }
+          } else {
+            agentGroupId = await chrome.tabs.group({ tabIds: [tab.id] });
+            await chrome.tabGroups.update(agentGroupId, { title: 'Agent', color: 'orange' });
+          }
+        } catch {}
+      }
+      return { tabId: tab.id, windowId: tab.windowId, url: tab.pendingUrl || tab.url, groupId: agentGroupId };
+    }
+
+    case 'tabs_close_mcp': {
+      const tabId = await resolveTabId(params.tabId);
+      const st = tabState.get(tabId);
+      if (st?.attached) {
+        await chrome.debugger.detach({ tabId }).catch(() => {});
+      }
+      await chrome.tabs.remove(tabId);
+      tabState.delete(tabId);
+      return { closed: true, tabId };
+    }
+
+    case 'navigate': {
+      const tabId = await resolveTabId(params.tabId);
+      const url = String(params.url || '').trim();
+      if (!url) throw new Error('url is required');
+
+      if (url === 'back') {
+        await chrome.tabs.goBack(tabId);
+      } else if (url === 'forward') {
+        await chrome.tabs.goForward(tabId);
+      } else if (url === 'reload') {
+        await chrome.tabs.reload(tabId);
+      } else {
+        const normalized = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) ? url : `https://${url}`;
+        await chrome.tabs.update(tabId, { url: normalized });
+      }
+
+      // Wait for tab load complete (up to 15s)
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          chrome.tabs.onUpdated.removeListener(onUpd);
+          resolve();
+        };
+        const onUpd = (id, info) => {
+          if (id === tabId && info.status === 'complete') finish();
+        };
+        chrome.tabs.onUpdated.addListener(onUpd);
+        setTimeout(finish, params.timeoutMs || 15000);
+      });
+      await sleep(150);
+      const updated = await chrome.tabs.get(tabId);
+      return { tabId, url: updated.url, title: updated.title, status: updated.status };
+    }
+
+    case 'resize_window': {
+      const tabId = await resolveTabId(params.tabId);
+      const tab = await chrome.tabs.get(tabId);
+      const win = await chrome.windows.update(tab.windowId, {
+        width: Number(params.width),
+        height: Number(params.height),
+        state: 'normal',
+      });
+      return { windowId: win.id, width: win.width, height: win.height };
+    }
+
+    case 'read_page': {
+      const tabId = await resolveTabId(params.tabId);
+      await ensureContentScripts(tabId);
+      await sendIndicator(tabId, { type: 'OCU_SHOW_INDICATOR', status: 'Reading page...' });
+      const res = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (opts) => window.__ocuBridge.generateTree(opts),
+        args: [{
+          filter: params.filter || 'interactive',
+          depth: params.depth ?? 15,
+          maxChars: params.max_chars ?? params.maxChars ?? 45000,
+          refId: params.ref_id ?? params.refId,
+          includeBounds: !!params.includeBounds,
+        }],
+      });
+      return { tabId, ...(res?.[0]?.result || { error: 'Failed to read page' }) };
+    }
+
+    case 'find': {
+      const tabId = await resolveTabId(params.tabId);
+      await ensureContentScripts(tabId);
+      const res = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (opts) => window.__ocuBridge.findElements(opts),
+        args: [{
+          query: params.query || '',
+          role: params.role || '',
+          maxResults: params.maxResults || 20,
+        }],
+      });
+      return { tabId, ...(res?.[0]?.result || { error: 'Find failed' }) };
+    }
+
+    case 'form_input': {
+      const tabId = await resolveTabId(params.tabId);
+      await ensureContentScripts(tabId);
+      const pt = await resolvePoint(tabId, { ref: params.ref }).catch(() => null);
+      if (pt) {
+        await sendIndicator(tabId, { type: 'OCU_MOVE_CURSOR', x: pt.x, y: pt.y, label: `Input: ${pt.label}`, click: true });
+      }
+      const res = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (ref, value) => window.__ocuBridge.setFormInput(ref, value),
+        args: [params.ref, params.value],
+      });
+      const out = res?.[0]?.result;
+      if (out?.error) throw new Error(out.error);
+      return { tabId, ...out };
+    }
+
+    case 'get_page_text': {
+      const tabId = await resolveTabId(params.tabId);
+      await ensureContentScripts(tabId);
+      const res = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (opts) => window.__ocuBridge.getPageText(opts),
+        args: [{ maxChars: params.maxChars || 30000 }],
+      });
+      return { tabId, ...(res?.[0]?.result || { error: 'Failed to extract text' }) };
+    }
+
+    case 'javascript_tool': {
+      const tabId = await resolveTabId(params.tabId);
+      await ensureDebugger(tabId);
+      const code = params.text || params.code || params.expression;
+      if (!code) throw new Error('text/code is required');
+      const wrapped = `(async () => { ${code} })()`;
+      const evalRes = await cdp(tabId, 'Runtime.evaluate', {
+        expression: params.rawExpression ? code : wrapped,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (evalRes.exceptionDetails) {
+        throw new Error(evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || 'JS execution error');
+      }
+      return { tabId, value: evalRes.result?.value, type: evalRes.result?.type };
+    }
+
+    case 'read_console_messages': {
+      const tabId = await resolveTabId(params.tabId);
+      const st = await ensureDebugger(tabId);
+      let logs = st.consoleLogs;
+      if (params.onlyErrors) logs = logs.filter((l) => l.type === 'error' || l.type === 'exception');
+      if (params.pattern) {
+        const re = new RegExp(params.pattern, 'i');
+        logs = logs.filter((l) => re.test(l.text || ''));
+      }
+      const limit = params.limit || 100;
+      const out = logs.slice(-limit);
+      if (params.clear) st.consoleLogs = [];
+      return { tabId, count: out.length, messages: out };
+    }
+
+    case 'read_network_requests': {
+      const tabId = await resolveTabId(params.tabId);
+      const st = await ensureDebugger(tabId);
+      let reqs = st.networkRequests;
+      if (params.urlPattern) {
+        const pat = String(params.urlPattern).toLowerCase();
+        reqs = reqs.filter((r) => (r.url || '').toLowerCase().includes(pat));
+      }
+      const limit = params.limit || 100;
+      const out = reqs.slice(-limit);
+      if (params.clear) {
+        st.networkRequests = [];
+        st.networkById.clear();
+      }
+      return { tabId, count: out.length, requests: out };
+    }
+
+    case 'handle_dialog': {
+      const tabId = await resolveTabId(params.tabId);
+      const st = await ensureDebugger(tabId);
+      if (params.action === 'status') {
+        return { tabId, dialog: st.dialog };
+      }
+      const accept = params.accept !== false;
+      await cdp(tabId, 'Page.handleJavaScriptDialog', {
+        accept,
+        promptText: params.promptText,
+      });
+      st.dialog = null;
+      return { tabId, handled: true, accept };
+    }
+
+    case 'computer':
+    case 'browser_computer': {
+      return handleBrowserComputer(params);
+    }
+
+    case 'browser_batch': {
+      const steps = params.steps || params.calls || [];
+      if (!Array.isArray(steps) || steps.length === 0) {
+        throw new Error('steps must be a non-empty array');
+      }
+      const stopOnError = params.stopOnError !== false;
+      const delayMs = params.delayMs ?? 40;
+      const defaultTabId = params.tabId;
+      const results = [];
+
+      for (let i = 0; i < steps.length; i++) {
+        checkStopped();
+        const step = steps[i];
+        const toolName = step.name || step.tool || (step.action ? 'computer' : null);
+        const input = { ...(step.input || step.params || step) };
+        delete input.name;
+        delete input.tool;
+        delete input.input;
+        delete input.params;
+        if (defaultTabId && input.tabId === undefined) input.tabId = defaultTabId;
+
+        try {
+          const res = await handleToolCall(toolName, input);
+          results.push({ index: i, tool: toolName, ok: true, result: res });
+        } catch (err) {
+          results.push({ index: i, tool: toolName, ok: false, error: err?.message || String(err) });
+          if (stopOnError) break;
+        }
+        if (i < steps.length - 1 && delayMs > 0) await sleep(delayMs);
+      }
+      return { count: results.length, total: steps.length, steps: results };
+    }
+
+    default:
+      throw new Error(`Unknown browser tool: ${tool}`);
+  }
+}
+
+async function handleBrowserComputer(params) {
+  const tabId = await resolveTabId(params.tabId);
+  const action = params.action;
+  if (!action) throw new Error('action is required for browser computer tool');
+
+  await ensureDebugger(tabId);
+
+  if (action === 'screenshot') {
+    return captureAndScale(tabId, {
+      maxWidth: params.maxWidth ?? 1280,
+      maxHeight: params.maxHeight ?? 800,
+      format: params.format || 'jpeg',
+      quality: params.quality ?? 85,
+    });
+  }
+
+  if (action === 'zoom') {
+    return zoomRegion(tabId, params.region, {
+      maxWidth: params.maxWidth ?? 1280,
+      format: params.format || 'png',
+      quality: params.quality ?? 92,
+    });
+  }
+
+  if (action === 'wait') {
+    const ms = Math.max(0, Math.min(30000, Math.round((params.duration ?? 1) * 1000)));
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      checkStopped();
+      await sleep(Math.min(100, end - Date.now()));
+    }
+    return { tabId, waitedMs: ms };
+  }
+
+  if (action === 'scroll_to') {
+    if (!params.ref) throw new Error('ref is required for scroll_to');
+    const pt = await resolvePoint(tabId, { ref: params.ref });
+    await sendIndicator(tabId, { type: 'OCU_MOVE_CURSOR', x: pt.x, y: pt.y, label: `Scrolled to ${pt.label}` });
+    return { tabId, scrolledTo: params.ref, center: [pt.x, pt.y] };
+  }
+
+  if (action === 'hover' || action === 'mouse_move') {
+    const pt = await resolvePoint(tabId, params);
+    if (!pt) throw new Error('coordinate or ref is required');
+    await sendIndicator(tabId, { type: 'OCU_MOVE_CURSOR', x: pt.x, y: pt.y, label: pt.label ? `Hover: ${pt.label}` : '' });
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y });
+    return { tabId, moved: true, x: pt.x, y: pt.y };
+  }
+
+  if (['left_click', 'double_click', 'triple_click', 'right_click', 'middle_click'].includes(action)) {
+    const pt = await resolvePoint(tabId, params);
+    if (!pt) throw new Error('coordinate or ref is required for click');
+    const button = action === 'right_click' ? 'right' : action === 'middle_click' ? 'middle' : 'left';
+    const clickCount = action === 'triple_click' ? 3 : action === 'double_click' ? 2 : 1;
+    const modifiers = modifiersToMask(params.modifiers);
+
+    await sendIndicator(tabId, {
+      type: 'OCU_MOVE_CURSOR',
+      x: pt.x,
+      y: pt.y,
+      label: pt.label ? `Click: ${pt.label}` : action,
+      click: true,
+    });
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y, modifiers });
+    for (let c = 1; c <= clickCount; c++) {
+      await cdp(tabId, 'Input.dispatchMouseEvent', {
+        type: 'mousePressed', x: pt.x, y: pt.y, button, clickCount: c, modifiers,
+      });
+      await cdp(tabId, 'Input.dispatchMouseEvent', {
+        type: 'mouseReleased', x: pt.x, y: pt.y, button, clickCount: c, modifiers,
+      });
+    }
+    return { tabId, clicked: true, action, x: pt.x, y: pt.y };
+  }
+
+  if (action === 'left_mouse_down' || action === 'left_mouse_up') {
+    const pt = await resolvePoint(tabId, params);
+    if (!pt) throw new Error('coordinate or ref is required');
+    await cdp(tabId, 'Input.dispatchMouseEvent', {
+      type: action === 'left_mouse_down' ? 'mousePressed' : 'mouseReleased',
+      x: pt.x, y: pt.y, button: 'left', clickCount: 1,
+    });
+    return { tabId, ok: true, action, x: pt.x, y: pt.y };
+  }
+
+  if (action === 'left_click_drag') {
+    const p1 = await resolvePoint(tabId, { coordinate: params.start_coordinate, raw: params.raw });
+    const p2 = await resolvePoint(tabId, { coordinate: params.coordinate, ref: params.ref, raw: params.raw });
+    if (!p1 || !p2) throw new Error('start_coordinate and coordinate are required for drag');
+
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: p1.x, y: p1.y });
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: p1.x, y: p1.y, button: 'left', clickCount: 1 });
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const cx = Math.round(p1.x + ((p2.x - p1.x) * i) / steps);
+      const cy = Math.round(p1.y + ((p2.y - p1.y) * i) / steps);
+      await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy, buttons: 1 });
+      await sleep(15);
+    }
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: p2.x, y: p2.y, button: 'left', clickCount: 1 });
+    await sendIndicator(tabId, { type: 'OCU_MOVE_CURSOR', x: p2.x, y: p2.y, label: 'Dragged' });
+    return { tabId, dragged: true, from: [p1.x, p1.y], to: [p2.x, p2.y] };
+  }
+
+  if (action === 'scroll') {
+    const pt = (await resolvePoint(tabId, params)) || { x: 400, y: 300 };
+    const dir = String(params.scroll_direction || params.direction || 'down').toLowerCase();
+    const amount = Number(params.scroll_amount || params.amount || 3);
+    const px = amount * 120;
+    const deltaX = dir === 'right' ? px : dir === 'left' ? -px : 0;
+    const deltaY = dir === 'down' ? px : dir === 'up' ? -px : 0;
+    await cdp(tabId, 'Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: pt.x,
+      y: pt.y,
+      deltaX,
+      deltaY,
+    });
+    return { tabId, scrolled: true, direction: dir, deltaX, deltaY };
+  }
+
+  if (action === 'type') {
+    const text = String(params.text ?? '');
+    await sendIndicator(tabId, { type: 'OCU_SHOW_INDICATOR', status: `Typing (${text.length} chars)...` });
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].length > 0) {
+        await cdp(tabId, 'Input.insertText', { text: lines[i] });
+      }
+      if (i < lines.length - 1) {
+        await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'char', text: '\r' });
+        await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      }
+    }
+    return { tabId, typed: text.length };
+  }
+
+  if (action === 'key' || action === 'hold_key') {
+    const comboStr = String(params.text || params.key || '');
+    const tokens = comboStr.includes(' ') && !comboStr.includes('+') ? comboStr.split(/\s+/) : [comboStr];
+    const repeat = Math.max(1, Number(params.repeat || 1));
+    const holdMs = action === 'hold_key' ? Math.max(50, Math.min(10000, Math.round((params.duration ?? 0.5) * 1000))) : 0;
+
+    for (let r = 0; r < repeat; r++) {
+      for (const tok of tokens) {
+        const kd = parseKeyCombo(tok);
+        await cdp(tabId, 'Input.dispatchKeyEvent', {
+          type: 'rawKeyDown',
+          key: kd.key,
+          code: kd.code,
+          windowsVirtualKeyCode: kd.vk,
+          modifiers: kd.modifiers,
+        });
+        if (kd.text) {
+          await cdp(tabId, 'Input.dispatchKeyEvent', {
+            type: 'char',
+            text: kd.text,
+            modifiers: kd.modifiers,
+          });
+        }
+        if (holdMs > 0) await sleep(holdMs);
+        await cdp(tabId, 'Input.dispatchKeyEvent', {
+          type: 'keyUp',
+          key: kd.key,
+          code: kd.code,
+          windowsVirtualKeyCode: kd.vk,
+          modifiers: kd.modifiers,
+        });
+      }
+    }
+    return { tabId, pressed: comboStr, repeat };
+  }
+
+  throw new Error(`Unsupported browser computer action: ${action}`);
+}

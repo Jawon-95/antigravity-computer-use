@@ -1,0 +1,13 @@
+{
+  "name": "@open-computer-use/mcp-bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Zero-dependency Unified MCP Server (stdio + HTTP), REST API, and Local WebSocket Bridge for Open Computer Use",
+  "bin": {
+    "open-computer-use": "./src/server.mjs"
+  },
+  "scripts": {
+    "start": "node ./src/server.mjs --daemon",
+    "stdio": "node ./src/server.mjs --stdio"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "open-computer-use",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Desktop Computer Use + Login-Free Chrome/Edge MV3 Browser Extension + Unified MCP/HTTP Bridge",
+  "scripts": {
+    "build": "node packages/desktop-mcp/scripts/build-native.mjs --force && node scripts/generate-extension-icons.mjs",
+    "daemon": "node packages/mcp-bridge/src/server.mjs --daemon",
+    "mcp": "node packages/mcp-bridge/src/server.mjs --stdio",
+    "test:desktop": "node scripts/test-desktop-engine.mjs",
+    "test:e2e": "node scripts/test-e2e-bridge.mjs",
+    "test": "node scripts/test-desktop-engine.mjs && node scripts/test-e2e-bridge.mjs"
+  }
+}
