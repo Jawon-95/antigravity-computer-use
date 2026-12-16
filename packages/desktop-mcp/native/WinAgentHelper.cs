@@ -18,12 +18,19 @@ namespace OpenComputerUse
     internal static class NativeMethods
     {
         public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+        public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
+
+        [DllImport("user32.dll")]
+        public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
 
         [DllImport("user32.dll")]
         public static extern int GetSystemMetrics(int nIndex);
@@ -66,8 +73,16 @@ namespace OpenComputerUse
 
         [DllImport("user32.dll")]
         public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-        public const int SW_RESTORE = 9;
+        public const int SW_HIDE = 0;
+        public const int SW_SHOWNOACTIVATE = 4;
         public const int SW_SHOW = 5;
+        public const int SW_RESTORE = 9;
+
+        [DllImport("user32.dll")]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOACTIVATE = 0x0010;
+        public const uint SWP_SHOWWINDOW = 0x0040;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
@@ -112,6 +127,33 @@ namespace OpenComputerUse
         [DllImport("user32.dll")]
         public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
 
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        public static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        public static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+
+        [DllImport("gdi32.dll")]
+        public static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UpdateLayeredWindow(
+            IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize,
+            IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+
+        public const int ULW_ALPHA = 0x02;
+        public const byte AC_SRC_OVER = 0x00;
+        public const byte AC_SRC_ALPHA = 0x01;
+
+        public const int WS_EX_TOPMOST = 0x00000008;
+        public const int WS_EX_TRANSPARENT = 0x00000020;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int WS_EX_LAYERED = 0x00080000;
+        public const int WS_EX_NOACTIVATE = 0x08000000;
+
         public const int SRCCOPY = 0x00CC0020;
         public const int CAPTUREBLT = 0x40000000;
 
@@ -135,10 +177,18 @@ namespace OpenComputerUse
         public const uint KEYEVENTF_UNICODE = 0x0004;
 
         [StructLayout(LayoutKind.Sequential)]
-        public struct POINT
+        public struct POINT { public int X; public int Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SIZE { public int cx; public int cy; }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        public struct BLENDFUNCTION
         {
-            public int X;
-            public int Y;
+            public byte BlendOp;
+            public byte BlendFlags;
+            public byte SourceConstantAlpha;
+            public byte AlphaFormat;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -194,6 +244,416 @@ namespace OpenComputerUse
             public uint uMsg;
             public ushort wParamL;
             public ushort wParamH;
+        }
+    }
+
+    // ----------------- Claude-Style Desktop Orange Glow + Virtual Cursor + Floating Stop Bar -----------------
+
+    internal sealed class LayeredOverlayForm : Form
+    {
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_LAYERED
+                            | NativeMethods.WS_EX_TRANSPARENT
+                            | NativeMethods.WS_EX_TOPMOST
+                            | NativeMethods.WS_EX_TOOLWINDOW
+                            | NativeMethods.WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        public LayeredOverlayForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            NativeMethods.SetWindowDisplayAffinity(Handle, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
+        }
+
+        public void RenderBitmap(Bitmap bmp, int x, int y)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
+            IntPtr memDc = NativeMethods.CreateCompatibleDC(screenDc);
+            IntPtr hBitmap = IntPtr.Zero;
+            IntPtr oldBitmap = IntPtr.Zero;
+            try
+            {
+                hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
+                oldBitmap = NativeMethods.SelectObject(memDc, hBitmap);
+                var size = new NativeMethods.SIZE { cx = bmp.Width, cy = bmp.Height };
+                var srcPt = new NativeMethods.POINT { X = 0, Y = 0 };
+                var dstPt = new NativeMethods.POINT { X = x, Y = y };
+                var blend = new NativeMethods.BLENDFUNCTION
+                {
+                    BlendOp = NativeMethods.AC_SRC_OVER,
+                    BlendFlags = 0,
+                    SourceConstantAlpha = 255,
+                    AlphaFormat = NativeMethods.AC_SRC_ALPHA
+                };
+                NativeMethods.UpdateLayeredWindow(Handle, screenDc, ref dstPt, ref size, memDc, ref srcPt, 0, ref blend, NativeMethods.ULW_ALPHA);
+            }
+            finally
+            {
+                if (oldBitmap != IntPtr.Zero) NativeMethods.SelectObject(memDc, oldBitmap);
+                if (hBitmap != IntPtr.Zero) NativeMethods.DeleteObject(hBitmap);
+                NativeMethods.DeleteDC(memDc);
+                NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+    }
+
+    internal sealed class FloatingStopBarForm : Form
+    {
+        private readonly Label _lbl;
+        private readonly Action _onStop;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TOPMOST
+                            | NativeMethods.WS_EX_TOOLWINDOW
+                            | NativeMethods.WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        public FloatingStopBarForm(Action onStop)
+        {
+            _onStop = onStop;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            BackColor = Color.FromArgb(24, 24, 28);
+            Size = new Size(256, 36);
+
+            var dot = new Panel { Size = new Size(10, 10), Location = new Point(12, 13), BackColor = Color.FromArgb(217, 119, 87) };
+            _lbl = new Label
+            {
+                Text = "Agent active",
+                ForeColor = Color.FromArgb(241, 245, 249),
+                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
+                AutoSize = false,
+                Size = new Size(146, 20),
+                Location = new Point(28, 8)
+            };
+            var btn = new Button
+            {
+                Text = "Stop (Esc)",
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(239, 68, 68),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Size = new Size(72, 24),
+                Location = new Point(176, 6),
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            btn.Click += (s, e) => { if (_onStop != null) _onStop(); };
+
+            Controls.Add(dot);
+            Controls.Add(_lbl);
+            Controls.Add(btn);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            NativeMethods.SetWindowDisplayAffinity(Handle, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
+            using (var gp = new GraphicsPath())
+            {
+                int r = 18;
+                gp.AddArc(0, 0, r, r, 180, 90);
+                gp.AddArc(Width - r, 0, r, r, 270, 90);
+                gp.AddArc(Width - r, Height - r, r, r, 0, 90);
+                gp.AddArc(0, Height - r, r, r, 90, 90);
+                gp.CloseFigure();
+                Region = new Region(gp);
+            }
+        }
+
+        public void SetStatus(string text)
+        {
+            if (IsDisposed) return;
+            _lbl.Text = string.IsNullOrEmpty(text) ? "Agent active" : (text.Length > 20 ? text.Substring(0, 20) + "..." : text);
+        }
+    }
+
+    internal static class DesktopOverlayManager
+    {
+        private static readonly object LockObj = new object();
+        private static Thread _uiThread;
+        private static LayeredOverlayForm _glowForm;
+        private static FloatingStopBarForm _stopForm;
+        private static System.Windows.Forms.Timer _timer;
+        private static bool _enabled = true;
+        private static bool _visible = false;
+        private static Rectangle _bounds = new Rectangle(0, 0, 1280, 720);
+        private static int _cursorX = -200;
+        private static int _cursorY = -200;
+        private static bool _showCursor = false;
+        private static string _label = "";
+        private static int _rippleX = 0;
+        private static int _rippleY = 0;
+        private static long _rippleStartMs = 0;
+        private static long _lastActivityMs = 0;
+        private static int _idleAutoHideMs = 15000;
+        private static volatile bool _emergencyStopped = false;
+        private static readonly Stopwatch Clock = Stopwatch.StartNew();
+
+        public static bool EmergencyStopped
+        {
+            get { return _emergencyStopped; }
+            set { _emergencyStopped = value; }
+        }
+
+        public static bool Enabled
+        {
+            get { return _enabled; }
+            set { _enabled = value; if (!value) Hide(); }
+        }
+
+        public static void EnsureStarted()
+        {
+            lock (LockObj)
+            {
+                if (_uiThread != null) return;
+                var ready = new ManualResetEventSlim(false);
+                _uiThread = new Thread(() =>
+                {
+                    Application.EnableVisualStyles();
+                    _glowForm = new LayeredOverlayForm();
+                    _stopForm = new FloatingStopBarForm(() =>
+                    {
+                        _emergencyStopped = true;
+                        Hide();
+                    });
+                    // Force handle creation so WDA_EXCLUDEFROMCAPTURE is applied immediately
+                    var h1 = _glowForm.Handle;
+                    var h2 = _stopForm.Handle;
+                    NativeMethods.ShowWindow(h1, NativeMethods.SW_HIDE);
+                    NativeMethods.ShowWindow(h2, NativeMethods.SW_HIDE);
+
+                    _timer = new System.Windows.Forms.Timer { Interval = 33 }; // ~30 FPS smooth pulse & ripple
+                    _timer.Tick += (s, e) => OnTick();
+                    _timer.Start();
+                    ready.Set();
+                    Application.Run();
+                });
+                _uiThread.IsBackground = true;
+                _uiThread.SetApartmentState(ApartmentState.STA);
+                _uiThread.Start();
+                ready.Wait(3000);
+            }
+        }
+
+        public static void Show(Rectangle bounds, string statusText, bool showCursor)
+        {
+            if (!_enabled) return;
+            EnsureStarted();
+            lock (LockObj)
+            {
+                _bounds = bounds;
+                _visible = true;
+                _showCursor = showCursor;
+                _label = statusText ?? "";
+                _lastActivityMs = Clock.ElapsedMilliseconds;
+            }
+        }
+
+        public static void UpdateCursor(Rectangle bounds, int physX, int physY, string label, bool triggerRipple)
+        {
+            if (!_enabled) return;
+            EnsureStarted();
+            lock (LockObj)
+            {
+                _bounds = bounds;
+                _visible = true;
+                _showCursor = true;
+                _cursorX = physX;
+                _cursorY = physY;
+                if (!string.IsNullOrEmpty(label)) _label = label;
+                if (triggerRipple)
+                {
+                    _rippleX = physX;
+                    _rippleY = physY;
+                    _rippleStartMs = Clock.ElapsedMilliseconds;
+                }
+                _lastActivityMs = Clock.ElapsedMilliseconds;
+            }
+        }
+
+        public static void Hide()
+        {
+            lock (LockObj)
+            {
+                _visible = false;
+                _showCursor = false;
+            }
+        }
+
+        private static void OnTick()
+        {
+            if (_glowForm == null || _glowForm.IsDisposed) return;
+
+            bool vis;
+            Rectangle bounds;
+            int cx, cy;
+            bool showCur;
+            string lbl;
+            int rx, ry;
+            long rippleElapsed;
+
+            lock (LockObj)
+            {
+                long now = Clock.ElapsedMilliseconds;
+                if (_visible && _idleAutoHideMs > 0 && (now - _lastActivityMs) > _idleAutoHideMs)
+                {
+                    _visible = false;
+                    _showCursor = false;
+                }
+                vis = _visible && _enabled;
+                bounds = _bounds;
+                cx = _cursorX;
+                cy = _cursorY;
+                showCur = _showCursor;
+                lbl = _label;
+                rx = _rippleX;
+                ry = _rippleY;
+                rippleElapsed = _rippleStartMs > 0 ? (now - _rippleStartMs) : 99999;
+            }
+
+            if (!vis || bounds.Width < 20 || bounds.Height < 20)
+            {
+                if (_glowForm.Visible) NativeMethods.ShowWindow(_glowForm.Handle, NativeMethods.SW_HIDE);
+                if (_stopForm.Visible) NativeMethods.ShowWindow(_stopForm.Handle, NativeMethods.SW_HIDE);
+                return;
+            }
+
+            // Global Escape key detection while overlay is active
+            if ((NativeMethods.GetAsyncKeyState(0x1B) & 0x8000) != 0)
+            {
+                _emergencyStopped = true;
+                Hide();
+                return;
+            }
+
+            double tSec = Clock.ElapsedMilliseconds / 1000.0;
+            double pulse = 0.78 + 0.22 * Math.Sin(tSec * 2.8);
+
+            using (var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+
+                // Multi-layer Claude-style warm orange inward edge glow (#D97757 -> #F59E0B)
+                int layers = 10;
+                for (int i = 0; i < layers; i++)
+                {
+                    double frac = 1.0 - (double)i / layers;
+                    int alpha = (int)Math.Round((i == 0 ? 220 : 120 * frac * frac) * pulse);
+                    int thickness = i == 0 ? 4 : 3;
+                    int inset = i * 3;
+                    if (bounds.Width - inset * 2 <= 4 || bounds.Height - inset * 2 <= 4) break;
+                    using (var pen = new Pen(Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), 217, 119, 87), thickness))
+                    {
+                        g.DrawRectangle(pen, inset + thickness / 2f, inset + thickness / 2f, bounds.Width - inset * 2 - thickness, bounds.Height - inset * 2 - thickness);
+                    }
+                }
+
+                // Expanding click ripple ring
+                if (rippleElapsed >= 0 && rippleElapsed < 480)
+                {
+                    double rp = rippleElapsed / 480.0;
+                    double ease = 1.0 - Math.Pow(1.0 - rp, 3);
+                    float rad = (float)(6 + ease * 28);
+                    int rAlpha = (int)Math.Round((1.0 - rp) * 220);
+                    float localRx = rx - bounds.X;
+                    float localRy = ry - bounds.Y;
+                    using (var pen = new Pen(Color.FromArgb(rAlpha, 217, 119, 87), 3f))
+                    using (var br = new SolidBrush(Color.FromArgb(rAlpha / 4, 217, 119, 87)))
+                    {
+                        g.FillEllipse(br, localRx - rad, localRy - rad, rad * 2, rad * 2);
+                        g.DrawEllipse(pen, localRx - rad, localRy - rad, rad * 2, rad * 2);
+                    }
+                }
+
+                // Animated virtual desktop cursor + pill label
+                if (showCur)
+                {
+                    float lx = cx - bounds.X;
+                    float ly = cy - bounds.Y;
+                    if (lx >= -20 && ly >= -20 && lx <= bounds.Width + 20 && ly <= bounds.Height + 20)
+                    {
+                        var arrow = new[]
+                        {
+                            new PointF(lx, ly),
+                            new PointF(lx + 16, ly + 9.5f),
+                            new PointF(lx + 9, ly + 11.5f),
+                            new PointF(lx + 6, ly + 19f),
+                            new PointF(lx, ly)
+                        };
+                        using (var shadowBr = new SolidBrush(Color.FromArgb(90, 0, 0, 0)))
+                        {
+                            var sh = arrow.Select(pt => new PointF(pt.X + 1.5f, pt.Y + 2f)).ToArray();
+                            g.FillPolygon(shadowBr, sh);
+                        }
+                        using (var fillBr = new SolidBrush(Color.FromArgb(245, 217, 119, 87)))
+                        using (var outlinePen = new Pen(Color.White, 1.8f) { LineJoin = LineJoin.Round })
+                        {
+                            g.FillPolygon(fillBr, arrow);
+                            g.DrawPolygon(outlinePen, arrow);
+                        }
+
+                        if (!string.IsNullOrEmpty(lbl))
+                        {
+                            using (var font = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+                            {
+                                var sz = g.MeasureString(lbl, font);
+                                float bx = Math.Min(bounds.Width - sz.Width - 20, lx + 20);
+                                float by = Math.Min(bounds.Height - sz.Height - 12, ly + 18);
+                                var pill = new RectangleF(bx, by, sz.Width + 12, sz.Height + 4);
+                                using (var bg = new SolidBrush(Color.FromArgb(225, 20, 20, 24)))
+                                using (var fg = new SolidBrush(Color.White))
+                                {
+                                    g.FillRectangle(bg, pill);
+                                    g.DrawString(lbl, font, fg, bx + 6, by + 2);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                _glowForm.RenderBitmap(bmp, bounds.X, bounds.Y);
+            }
+
+            if (!_glowForm.Visible)
+            {
+                NativeMethods.ShowWindow(_glowForm.Handle, NativeMethods.SW_SHOWNOACTIVATE);
+                NativeMethods.SetWindowPos(_glowForm.Handle, NativeMethods.HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height, NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+            }
+
+            int stopX = bounds.X + (bounds.Width - _stopForm.Width) / 2;
+            int stopY = bounds.Bottom - _stopForm.Height - 16;
+            _stopForm.SetStatus(lbl);
+            NativeMethods.SetWindowPos(_stopForm.Handle, NativeMethods.HWND_TOPMOST, stopX, stopY, _stopForm.Width, _stopForm.Height, NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
         }
     }
 
@@ -286,10 +746,7 @@ namespace OpenComputerUse
             0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5
         };
 
-        public static bool IsExtended(ushort vk)
-        {
-            return ExtendedKeys.Contains(vk);
-        }
+        public static bool IsExtended(ushort vk) { return ExtendedKeys.Contains(vk); }
 
         public static ushort Resolve(string token, out bool needsShift)
         {
@@ -329,9 +786,7 @@ namespace OpenComputerUse
             try
             {
                 if (!NativeMethods.SetProcessDpiAwarenessContext(NativeMethods.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
-                {
                     NativeMethods.SetProcessDPIAware();
-                }
             }
             catch
             {
@@ -355,6 +810,14 @@ namespace OpenComputerUse
                         ? (Dictionary<string, object>)req["params"]
                         : new Dictionary<string, object>();
 
+                    // Clear emergency stop on explicit new top-level action unless checking status
+                    if (cmd != "ping" && cmd != "overlay_hide")
+                    {
+                        if (DesktopOverlayManager.EmergencyStopped && GetBool(p, "respectStop", false))
+                            throw new InvalidOperationException("Desktop automation stopped by user (Esc / Stop button)");
+                        DesktopOverlayManager.EmergencyStopped = false;
+                    }
+
                     object result = Dispatch(cmd, p);
                     WriteResponse(id, true, result, null);
                 }
@@ -367,11 +830,7 @@ namespace OpenComputerUse
 
         private static void WriteResponse(object id, bool ok, object result, string error)
         {
-            var resp = new Dictionary<string, object>
-            {
-                {"id", id},
-                {"ok", ok}
-            };
+            var resp = new Dictionary<string, object> { {"id", id}, {"ok", ok} };
             if (ok) resp["result"] = result;
             else resp["error"] = error;
             Console.WriteLine(Json.Serialize(resp));
@@ -382,7 +841,8 @@ namespace OpenComputerUse
         {
             switch (cmd)
             {
-                case "ping": return new Dictionary<string, object> { {"pong", true}, {"pid", Process.GetCurrentProcess().Id} };
+                case "ping": return new Dictionary<string, object> { {"pong", true}, {"pid", Process.GetCurrentProcess().Id}, {"overlayEnabled", DesktopOverlayManager.Enabled} };
+                case "overlay_control": return CmdOverlayControl(p);
                 case "list_displays": return CmdListDisplays();
                 case "switch_display": return CmdSwitchDisplay(p);
                 case "screenshot": return CmdScreenshot(p);
@@ -419,6 +879,7 @@ namespace OpenComputerUse
                 case "app_key": return CmdAppKey(p);
                 case "app_scroll": return CmdAppScroll(p);
                 case "app_drag": return CmdAppDrag(p);
+                case "app_menu": return CmdAppMenu(p);
 
                 default:
                     throw new InvalidOperationException("Unknown command: " + cmd);
@@ -475,9 +936,7 @@ namespace OpenComputerUse
         private static IntPtr GetHwnd(Dictionary<string, object> p)
         {
             if (p != null && p.ContainsKey("hwnd") && p["hwnd"] != null)
-            {
                 return new IntPtr(Convert.ToInt64(p["hwnd"]));
-            }
             if (_appFrame != null && _appFrame.Hwnd != IntPtr.Zero) return _appFrame.Hwnd;
             throw new ArgumentException("hwnd is required (or call app_screenshot / app_ax_find first)");
         }
@@ -490,6 +949,22 @@ namespace OpenComputerUse
             return screens[_activeDisplayIndex];
         }
 
+        private static Rectangle GetOverlayBounds(bool appScoped, IntPtr hwnd)
+        {
+            if (appScoped && hwnd != IntPtr.Zero)
+            {
+                var r = GetWindowBounds(hwnd);
+                if (r.Width > 30 && r.Height > 30) return new Rectangle(r.Left, r.Top, r.Width, r.Height);
+            }
+            return GetActiveScreen().Bounds;
+        }
+
+        private static void CheckStop()
+        {
+            if (DesktopOverlayManager.EmergencyStopped)
+                throw new InvalidOperationException("Aborted by user Emergency Stop (Esc / Stop button)");
+        }
+
         private static Point FrameToPhysical(double fx, double fy, bool appScoped, bool raw)
         {
             if (raw) return new Point((int)Math.Round(fx), (int)Math.Round(fy));
@@ -499,17 +974,13 @@ namespace OpenComputerUse
                 var scr = GetActiveScreen();
                 return new Point(scr.Bounds.X + (int)Math.Round(fx), scr.Bounds.Y + (int)Math.Round(fy));
             }
-            int px = fs.OriginX + (int)Math.Round(fx * fs.ScaleX);
-            int py = fs.OriginY + (int)Math.Round(fy * fs.ScaleY);
-            return new Point(px, py);
+            return new Point(fs.OriginX + (int)Math.Round(fx * fs.ScaleX), fs.OriginY + (int)Math.Round(fy * fs.ScaleY));
         }
 
         private static Point PhysicalToFrame(int px, int py, FrameState fs)
         {
             if (fs == null) return new Point(px, py);
-            int fx = (int)Math.Round((px - fs.OriginX) / fs.ScaleX);
-            int fy = (int)Math.Round((py - fs.OriginY) / fs.ScaleY);
-            return new Point(fx, fy);
+            return new Point((int)Math.Round((px - fs.OriginX) / fs.ScaleX), (int)Math.Round((py - fs.OriginY) / fs.ScaleY));
         }
 
         private static void ToAbsoluteVirtual(int px, int py, out int dx, out int dy)
@@ -535,24 +1006,29 @@ namespace OpenComputerUse
             NativeMethods.SendInput(1, inp, Marshal.SizeOf(typeof(NativeMethods.INPUT)));
         }
 
-        private static void SmoothMoveTo(int targetX, int targetY, int durationMs)
+        private static void SmoothMoveTo(int targetX, int targetY, int durationMs, Rectangle overlayBounds, string label)
         {
+            NativeMethods.POINT start;
+            NativeMethods.GetCursorPos(out start);
             if (durationMs <= 0)
             {
                 SendMouseRaw(targetX, targetY, NativeMethods.MOUSEEVENTF_MOVE, 0);
+                DesktopOverlayManager.UpdateCursor(overlayBounds, targetX, targetY, label, false);
                 return;
             }
-            NativeMethods.POINT start;
-            NativeMethods.GetCursorPos(out start);
-            int steps = Math.Max(4, Math.Min(30, durationMs / 8));
+            int steps = Math.Max(5, Math.Min(28, durationMs / 8));
             int sleepMs = Math.Max(1, durationMs / steps);
             for (int i = 1; i <= steps; i++)
             {
+                CheckStop();
                 double t = (double)i / steps;
                 double ease = 1.0 - Math.Pow(1.0 - t, 3);
+                // Slight natural quadratic arc for human-like silky movement
+                double arc = Math.Sin(t * Math.PI) * Math.Min(18.0, Math.Abs(targetX - start.X) * 0.04);
                 int cx = (int)Math.Round(start.X + (targetX - start.X) * ease);
-                int cy = (int)Math.Round(start.Y + (targetY - start.Y) * ease);
+                int cy = (int)Math.Round(start.Y + (targetY - start.Y) * ease - arc);
                 SendMouseRaw(cx, cy, NativeMethods.MOUSEEVENTF_MOVE, 0);
+                DesktopOverlayManager.UpdateCursor(overlayBounds, cx, cy, label, false);
                 if (i < steps) Thread.Sleep(sleepMs);
             }
         }
@@ -575,11 +1051,9 @@ namespace OpenComputerUse
             inputs[0].type = NativeMethods.INPUT_KEYBOARD;
             inputs[0].u.ki.wScan = ch;
             inputs[0].u.ki.dwFlags = NativeMethods.KEYEVENTF_UNICODE;
-
             inputs[1].type = NativeMethods.INPUT_KEYBOARD;
             inputs[1].u.ki.wScan = ch;
             inputs[1].u.ki.dwFlags = NativeMethods.KEYEVENTF_UNICODE | NativeMethods.KEYEVENTF_KEYUP;
-
             NativeMethods.SendInput(2, inputs, Marshal.SizeOf(typeof(NativeMethods.INPUT)));
         }
 
@@ -602,10 +1076,7 @@ namespace OpenComputerUse
                         ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)Math.Max(20, Math.Min(100, quality)));
                         bmp.Save(ms, codec, ep);
                     }
-                    else
-                    {
-                        bmp.Save(ms, ImageFormat.Jpeg);
-                    }
+                    else bmp.Save(ms, ImageFormat.Jpeg);
                 }
                 return ms.ToArray();
             }
@@ -616,16 +1087,11 @@ namespace OpenComputerUse
             double ratio = 1.0;
             if (maxWidth > 0 && src.Width > maxWidth) ratio = Math.Min(ratio, (double)maxWidth / src.Width);
             if (maxHeight > 0 && src.Height > maxHeight) ratio = Math.Min(ratio, (double)maxHeight / src.Height);
-
             int dstW = Math.Max(1, (int)Math.Round(src.Width * ratio));
             int dstH = Math.Max(1, (int)Math.Round(src.Height * ratio));
             scaleX = (double)src.Width / dstW;
             scaleY = (double)src.Height / dstH;
-
-            if (dstW == src.Width && dstH == src.Height)
-            {
-                return (Bitmap)src.Clone();
-            }
+            if (dstW == src.Width && dstH == src.Height) return (Bitmap)src.Clone();
 
             var dst = new Bitmap(dstW, dstH, PixelFormat.Format24bppRgb);
             using (var g = Graphics.FromImage(dst))
@@ -642,10 +1108,7 @@ namespace OpenComputerUse
         {
             NativeMethods.RECT r;
             if (NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(NativeMethods.RECT))) == 0
-                && r.Width > 0 && r.Height > 0)
-            {
-                return r;
-            }
+                && r.Width > 0 && r.Height > 0) return r;
             NativeMethods.GetWindowRect(hwnd, out r);
             return r;
         }
@@ -659,19 +1122,15 @@ namespace OpenComputerUse
             }
             IntPtr fg = NativeMethods.GetForegroundWindow();
             if (fg == hwnd) return;
-
             uint fgPid, targetPid;
             uint fgThread = NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
             uint curThread = NativeMethods.GetCurrentThreadId();
             uint targetThread = NativeMethods.GetWindowThreadProcessId(hwnd, out targetPid);
-
             bool attachedFg = false, attachedTarget = false;
             try
             {
-                if (fgThread != 0 && fgThread != curThread)
-                    attachedFg = NativeMethods.AttachThreadInput(curThread, fgThread, true);
-                if (targetThread != 0 && targetThread != curThread)
-                    attachedTarget = NativeMethods.AttachThreadInput(curThread, targetThread, true);
+                if (fgThread != 0 && fgThread != curThread) attachedFg = NativeMethods.AttachThreadInput(curThread, fgThread, true);
+                if (targetThread != 0 && targetThread != curThread) attachedTarget = NativeMethods.AttachThreadInput(curThread, targetThread, true);
                 NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOW);
                 NativeMethods.SetForegroundWindow(hwnd);
             }
@@ -680,7 +1139,28 @@ namespace OpenComputerUse
                 if (attachedTarget) NativeMethods.AttachThreadInput(curThread, targetThread, false);
                 if (attachedFg) NativeMethods.AttachThreadInput(curThread, fgThread, false);
             }
-            Thread.Sleep(40);
+            Thread.Sleep(35);
+        }
+
+        // ----------------- Overlay Control -----------------
+
+        private static object CmdOverlayControl(Dictionary<string, object> p)
+        {
+            string action = GetString(p, "action", "status").ToLowerInvariant();
+            if (action == "enable") DesktopOverlayManager.Enabled = true;
+            else if (action == "disable") DesktopOverlayManager.Enabled = false;
+            else if (action == "show")
+            {
+                var b = GetActiveScreen().Bounds;
+                DesktopOverlayManager.Show(b, GetString(p, "label", "Agent active"), false);
+            }
+            else if (action == "hide") DesktopOverlayManager.Hide();
+
+            return new Dictionary<string, object>
+            {
+                {"enabled", DesktopOverlayManager.Enabled},
+                {"emergencyStopped", DesktopOverlayManager.EmergencyStopped}
+            };
         }
 
         // ----------------- Desktop Commands -----------------
@@ -694,14 +1174,8 @@ namespace OpenComputerUse
                 var s = screens[i];
                 list.Add(new Dictionary<string, object>
                 {
-                    {"index", i},
-                    {"name", s.DeviceName},
-                    {"primary", s.Primary},
-                    {"active", i == _activeDisplayIndex},
-                    {"x", s.Bounds.X},
-                    {"y", s.Bounds.Y},
-                    {"width", s.Bounds.Width},
-                    {"height", s.Bounds.Height}
+                    {"index", i}, {"name", s.DeviceName}, {"primary", s.Primary}, {"active", i == _activeDisplayIndex},
+                    {"x", s.Bounds.X}, {"y", s.Bounds.Y}, {"width", s.Bounds.Width}, {"height", s.Bounds.Height}
                 });
             }
             return new Dictionary<string, object> { {"displays", list}, {"activeIndex", _activeDisplayIndex} };
@@ -712,7 +1186,7 @@ namespace OpenComputerUse
             int idx = GetInt(p, "displayIndex", 0);
             var screens = Screen.AllScreens;
             if (idx < 0 || idx >= screens.Length)
-                throw new ArgumentOutOfRangeException("displayIndex", "Display index out of range (0.." + (screens.Length - 1) + ")");
+                throw new ArgumentOutOfRangeException("displayIndex");
             _activeDisplayIndex = idx;
             return CmdListDisplays();
         }
@@ -725,6 +1199,9 @@ namespace OpenComputerUse
                 if (idx >= 0 && idx < Screen.AllScreens.Length) _activeDisplayIndex = idx;
             }
             var scr = GetActiveScreen();
+            if (GetBool(p, "showOverlay", true))
+                DesktopOverlayManager.Show(scr.Bounds, "Viewing screen", false);
+
             int maxWidth = GetInt(p, "maxWidth", 1280);
             int maxHeight = GetInt(p, "maxHeight", 800);
             string format = GetString(p, "format", "jpeg");
@@ -752,21 +1229,14 @@ namespace OpenComputerUse
                 if (_screenFrame != null && _screenFrame.FullBitmap != null) _screenFrame.FullBitmap.Dispose();
                 _screenFrame = new FrameState
                 {
-                    FullBitmap = fullBmp,
-                    OriginX = scr.Bounds.X,
-                    OriginY = scr.Bounds.Y,
-                    PhysicalWidth = scr.Bounds.Width,
-                    PhysicalHeight = scr.Bounds.Height,
-                    ImageWidth = scaled.Width,
-                    ImageHeight = scaled.Height,
-                    ScaleX = scaleX,
-                    ScaleY = scaleY,
-                    Hwnd = IntPtr.Zero
+                    FullBitmap = fullBmp, OriginX = scr.Bounds.X, OriginY = scr.Bounds.Y,
+                    PhysicalWidth = scr.Bounds.Width, PhysicalHeight = scr.Bounds.Height,
+                    ImageWidth = scaled.Width, ImageHeight = scaled.Height,
+                    ScaleX = scaleX, ScaleY = scaleY, Hwnd = IntPtr.Zero
                 };
 
                 string mime;
                 byte[] bytes = EncodeBitmap(scaled, format, quality, out mime);
-
                 NativeMethods.POINT cur;
                 NativeMethods.GetCursorPos(out cur);
                 var curFrame = PhysicalToFrame(cur.X, cur.Y, _screenFrame);
@@ -794,7 +1264,6 @@ namespace OpenComputerUse
             FrameState fs = appScoped ? _appFrame : _screenFrame;
             if (fs == null || fs.FullBitmap == null)
                 throw new InvalidOperationException("No cached screenshot available. Take a screenshot first.");
-
             double[] region = GetDoubleArray(p, "region");
             if (region == null || region.Length != 4)
                 throw new ArgumentException("region must be [x0, y0, x1, y1]");
@@ -835,11 +1304,7 @@ namespace OpenComputerUse
             NativeMethods.POINT cur;
             NativeMethods.GetCursorPos(out cur);
             var f = PhysicalToFrame(cur.X, cur.Y, _screenFrame);
-            return new Dictionary<string, object>
-            {
-                {"coordinate", new[] { f.X, f.Y }},
-                {"physical", new[] { cur.X, cur.Y }}
-            };
+            return new Dictionary<string, object> { {"coordinate", new[] { f.X, f.Y }}, {"physical", new[] { cur.X, cur.Y }} };
         }
 
         private static object CmdMouseMove(Dictionary<string, object> p, bool appScoped)
@@ -847,9 +1312,10 @@ namespace OpenComputerUse
             double[] coord = GetDoubleArray(p, "coordinate");
             if (coord == null || coord.Length != 2) throw new ArgumentException("coordinate [x, y] required");
             bool raw = GetBool(p, "raw", false);
-            int durationMs = GetInt(p, "durationMs", 60);
+            int durationMs = GetInt(p, "durationMs", 95);
             var pt = FrameToPhysical(coord[0], coord[1], appScoped, raw);
-            SmoothMoveTo(pt.X, pt.Y, durationMs);
+            var ob = GetOverlayBounds(appScoped, appScoped && _appFrame != null ? _appFrame.Hwnd : IntPtr.Zero);
+            SmoothMoveTo(pt.X, pt.Y, durationMs, ob, "Moving");
             return new Dictionary<string, object> { {"moved", true}, {"physical", new[] { pt.X, pt.Y }} };
         }
 
@@ -869,14 +1335,16 @@ namespace OpenComputerUse
         {
             double[] coord = GetDoubleArray(p, "coordinate");
             bool raw = GetBool(p, "raw", false);
-            int moveMs = GetInt(p, "moveMs", 35);
+            int moveMs = GetInt(p, "moveMs", 80);
             string[] mods = GetStringArray(p, "modifiers");
+            string label = GetString(p, "label", count == 2 ? "Double-click" : button == "right" ? "Right-click" : "Click");
+            var ob = GetOverlayBounds(appScoped, appScoped && _appFrame != null ? _appFrame.Hwnd : IntPtr.Zero);
 
             Point pt;
             if (coord != null && coord.Length == 2)
             {
                 pt = FrameToPhysical(coord[0], coord[1], appScoped, raw);
-                SmoothMoveTo(pt.X, pt.Y, moveMs);
+                SmoothMoveTo(pt.X, pt.Y, moveMs, ob, label);
                 Thread.Sleep(10);
             }
             else
@@ -885,6 +1353,8 @@ namespace OpenComputerUse
                 NativeMethods.GetCursorPos(out cur);
                 pt = new Point(cur.X, cur.Y);
             }
+
+            DesktopOverlayManager.UpdateCursor(ob, pt.X, pt.Y, label, true);
 
             uint downFlag = NativeMethods.MOUSEEVENTF_LEFTDOWN;
             uint upFlag = NativeMethods.MOUSEEVENTF_LEFTUP;
@@ -902,10 +1372,7 @@ namespace OpenComputerUse
                     if (i < count - 1) Thread.Sleep(45);
                 }
             }
-            finally
-            {
-                PressModifiers(mods, true);
-            }
+            finally { PressModifiers(mods, true); }
 
             return new Dictionary<string, object> { {"clicked", true}, {"button", button}, {"count", count}, {"physical", new[] { pt.X, pt.Y }} };
         }
@@ -938,16 +1405,17 @@ namespace OpenComputerUse
             if (start == null || start.Length != 2 || end == null || end.Length != 2)
                 throw new ArgumentException("start_coordinate and coordinate [x, y] required");
             bool raw = GetBool(p, "raw", false);
-            int durationMs = GetInt(p, "durationMs", 220);
+            int durationMs = GetInt(p, "durationMs", 240);
+            var ob = GetOverlayBounds(appScoped, appScoped && _appFrame != null ? _appFrame.Hwnd : IntPtr.Zero);
 
             var p1 = FrameToPhysical(start[0], start[1], appScoped, raw);
             var p2 = FrameToPhysical(end[0], end[1], appScoped, raw);
 
-            SmoothMoveTo(p1.X, p1.Y, 30);
+            SmoothMoveTo(p1.X, p1.Y, 60, ob, "Dragging");
             Thread.Sleep(25);
             SendMouseRaw(p1.X, p1.Y, NativeMethods.MOUSEEVENTF_LEFTDOWN, 0);
             Thread.Sleep(35);
-            SmoothMoveTo(p2.X, p2.Y, durationMs);
+            SmoothMoveTo(p2.X, p2.Y, durationMs, ob, "Dragging");
             Thread.Sleep(35);
             SendMouseRaw(p2.X, p2.Y, NativeMethods.MOUSEEVENTF_LEFTUP, 0);
 
@@ -960,12 +1428,13 @@ namespace OpenComputerUse
             bool raw = GetBool(p, "raw", false);
             string dir = GetString(p, "direction", "down").ToLowerInvariant();
             int amount = GetInt(p, "amount", 3);
+            var ob = GetOverlayBounds(appScoped, appScoped && _appFrame != null ? _appFrame.Hwnd : IntPtr.Zero);
 
             Point pt;
             if (coord != null && coord.Length == 2)
             {
                 pt = FrameToPhysical(coord[0], coord[1], appScoped, raw);
-                SendMouseRaw(pt.X, pt.Y, NativeMethods.MOUSEEVENTF_MOVE, 0);
+                SmoothMoveTo(pt.X, pt.Y, 45, ob, "Scroll " + dir);
                 Thread.Sleep(10);
             }
             else
@@ -987,23 +1456,14 @@ namespace OpenComputerUse
         {
             string text = GetString(p, "text", "");
             int delayMs = GetInt(p, "delayMs", 0);
+            DesktopOverlayManager.Show(GetActiveScreen().Bounds, "Typing...", false);
             foreach (char ch in text)
             {
+                CheckStop();
                 if (ch == '\r') continue;
-                if (ch == '\n')
-                {
-                    SendVk(0x0D, false);
-                    SendVk(0x0D, true);
-                }
-                else if (ch == '\t')
-                {
-                    SendVk(0x09, false);
-                    SendVk(0x09, true);
-                }
-                else
-                {
-                    SendUnicodeChar(ch);
-                }
+                if (ch == '\n') { SendVk(0x0D, false); SendVk(0x0D, true); }
+                else if (ch == '\t') { SendVk(0x09, false); SendVk(0x09, true); }
+                else SendUnicodeChar(ch);
                 if (delayMs > 0) Thread.Sleep(delayMs);
             }
             return new Dictionary<string, object> { {"typed", text.Length} };
@@ -1014,9 +1474,11 @@ namespace OpenComputerUse
             string combo = GetString(p, "text", GetString(p, "key", ""));
             if (string.IsNullOrWhiteSpace(combo)) throw new ArgumentException("key/text required");
             int repeat = Math.Max(1, GetInt(p, "repeat", 1));
+            DesktopOverlayManager.Show(GetActiveScreen().Bounds, "Key: " + combo, false);
 
             for (int r = 0; r < repeat; r++)
             {
+                CheckStop();
                 var parts = combo.Split(new[] { '+' }, StringSplitOptions.RemoveEmptyEntries);
                 var vks = new List<ushort>();
                 bool needShift = false;
@@ -1029,7 +1491,6 @@ namespace OpenComputerUse
                     vks.Add(vk);
                 }
                 if (needShift && !vks.Contains(0x10)) vks.Insert(0, 0x10);
-
                 foreach (var vk in vks) { SendVk(vk, false); Thread.Sleep(8); }
                 Thread.Sleep(15);
                 for (int i = vks.Count - 1; i >= 0; i--) { SendVk(vks[i], true); Thread.Sleep(8); }
@@ -1046,7 +1507,8 @@ namespace OpenComputerUse
             ushort vk = KeyMap.Resolve(token, out s);
             if (vk == 0) throw new ArgumentException("Unknown key: " + token);
             SendVk(vk, false);
-            Thread.Sleep(durationMs);
+            var end = Environment.TickCount + durationMs;
+            while (Environment.TickCount < end) { CheckStop(); Thread.Sleep(25); }
             SendVk(vk, true);
             return new Dictionary<string, object> { {"held", token}, {"durationMs", durationMs} };
         }
@@ -1055,7 +1517,12 @@ namespace OpenComputerUse
         {
             double seconds = GetDouble(p, "duration", 1.0);
             int ms = Math.Max(0, Math.Min(30000, (int)Math.Round(seconds * 1000)));
-            Thread.Sleep(ms);
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < ms)
+            {
+                CheckStop();
+                Thread.Sleep((int)Math.Min(50, ms - sw.ElapsedMilliseconds));
+            }
             return new Dictionary<string, object> { {"waitedMs", ms} };
         }
 
@@ -1063,11 +1530,7 @@ namespace OpenComputerUse
         {
             T result = default(T);
             Exception error = null;
-            var th = new Thread(() =>
-            {
-                try { result = fn(); }
-                catch (Exception ex) { error = ex; }
-            });
+            var th = new Thread(() => { try { result = fn(); } catch (Exception ex) { error = ex; } });
             th.SetApartmentState(ApartmentState.STA);
             th.Start();
             th.Join(5000);
@@ -1094,12 +1557,8 @@ namespace OpenComputerUse
                 .Where(pr => pr.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(pr.MainWindowTitle))
                 .Select(pr => new Dictionary<string, object>
                 {
-                    {"pid", pr.Id},
-                    {"name", pr.ProcessName},
-                    {"title", pr.MainWindowTitle},
-                    {"hwnd", pr.MainWindowHandle.ToInt64()}
-                })
-                .ToList();
+                    {"pid", pr.Id}, {"name", pr.ProcessName}, {"title", pr.MainWindowTitle}, {"hwnd", pr.MainWindowHandle.ToInt64()}
+                }).ToList();
             return new Dictionary<string, object> { {"apps", procs} };
         }
 
@@ -1108,17 +1567,60 @@ namespace OpenComputerUse
             string target = GetString(p, "app", GetString(p, "name", ""));
             string args = GetString(p, "args", "");
             if (string.IsNullOrWhiteSpace(target)) throw new ArgumentException("app/name required");
-            var psi = new ProcessStartInfo
-            {
-                FileName = target,
-                Arguments = args,
-                UseShellExecute = true
-            };
-            var pr = Process.Start(psi);
+            var pr = Process.Start(new ProcessStartInfo { FileName = target, Arguments = args, UseShellExecute = true });
             return new Dictionary<string, object> { {"launched", target}, {"pid", pr != null ? pr.Id : 0} };
         }
 
-        // ----------------- App-Scoped Commands -----------------
+        // ----------------- App-Scoped Commands (Claude-Parity: element_index / element_name / include) -----------------
+
+        private static CachedAxElement ResolveCachedElement(IntPtr hwnd, Dictionary<string, object> p)
+        {
+            if (p.ContainsKey("element_index") && p["element_index"] != null)
+            {
+                int idx = GetInt(p, "element_index", -1);
+                CachedAxElement c;
+                if (!_axCache.TryGetValue(idx, out c))
+                    throw new ArgumentException("element_index " + idx + " not found. Call app_ax_find or app_screenshot(include='tree') first.");
+                return c;
+            }
+            string elName = GetString(p, "element_name", "");
+            if (!string.IsNullOrEmpty(elName))
+            {
+                var found = _axCache.Values.FirstOrDefault(x => string.Equals(x.Name, elName, StringComparison.OrdinalIgnoreCase))
+                         ?? _axCache.Values.FirstOrDefault(x => !string.IsNullOrEmpty(x.Name) && x.Name.IndexOf(elName, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (found == null)
+                {
+                    // Auto-refresh UIA tree once to find element_name seamlessly!
+                    CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"query", elName}, {"maxResults", 20} });
+                    found = _axCache.Values.FirstOrDefault(x => string.Equals(x.Name, elName, StringComparison.OrdinalIgnoreCase))
+                         ?? _axCache.Values.FirstOrDefault();
+                }
+                if (found == null) throw new ArgumentException("No UIA element matched element_name='" + elName + "'");
+                return found;
+            }
+            return null;
+        }
+
+        private static void AttachPostInclude(Dictionary<string, object> result, IntPtr hwnd, Dictionary<string, object> p)
+        {
+            string inc = GetString(p, "include", "").ToLowerInvariant();
+            if (string.IsNullOrEmpty(inc)) return;
+            Thread.Sleep(140);
+            if (inc == "tree" || inc == "both")
+            {
+                var ax = (Dictionary<string, object>)CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"maxResults", 80} });
+                result["elements"] = ax["elements"];
+                result["elementCount"] = ax["count"];
+            }
+            if (inc == "image" || inc == "both")
+            {
+                var shot = (Dictionary<string, object>)CmdAppScreenshot(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"include", "image"} });
+                result["imageBase64"] = shot["imageBase64"];
+                result["mimeType"] = shot["mimeType"];
+                result["imageWidth"] = shot["imageWidth"];
+                result["imageHeight"] = shot["imageHeight"];
+            }
+        }
 
         private static object CmdAppListWindows(Dictionary<string, object> p)
         {
@@ -1132,14 +1634,12 @@ namespace OpenComputerUse
                 int cloaked = 0;
                 NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out cloaked, sizeof(int));
                 if (cloaked != 0) return true;
-
                 int len = NativeMethods.GetWindowTextLength(hwnd);
                 if (len <= 0) return true;
                 var sb = new StringBuilder(len + 1);
                 NativeMethods.GetWindowText(hwnd, sb, sb.Capacity);
                 string title = sb.ToString().Trim();
                 if (string.IsNullOrEmpty(title)) return true;
-
                 var rect = GetWindowBounds(hwnd);
                 if (rect.Width < 30 || rect.Height < 30) return true;
 
@@ -1147,26 +1647,15 @@ namespace OpenComputerUse
                 NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
                 string procName = "";
                 try { procName = Process.GetProcessById((int)pid).ProcessName; } catch { }
-
-                if (!string.IsNullOrEmpty(filter) &&
-                    !title.ToLowerInvariant().Contains(filter) &&
-                    !procName.ToLowerInvariant().Contains(filter))
-                {
+                if (!string.IsNullOrEmpty(filter) && !title.ToLowerInvariant().Contains(filter) && !procName.ToLowerInvariant().Contains(filter))
                     return true;
-                }
 
                 var cls = new StringBuilder(128);
                 NativeMethods.GetClassName(hwnd, cls, cls.Capacity);
-
                 list.Add(new Dictionary<string, object>
                 {
-                    {"hwnd", hwnd.ToInt64()},
-                    {"pid", pid},
-                    {"processName", procName},
-                    {"className", cls.ToString()},
-                    {"title", title},
-                    {"isMinimized", NativeMethods.IsIconic(hwnd)},
-                    {"isForeground", hwnd == fg},
+                    {"hwnd", hwnd.ToInt64()}, {"pid", pid}, {"processName", procName}, {"className", cls.ToString()},
+                    {"title", title}, {"isMinimized", NativeMethods.IsIconic(hwnd)}, {"isForeground", hwnd == fg},
                     {"bounds", new Dictionary<string, object> { {"x", rect.Left}, {"y", rect.Top}, {"width", rect.Width}, {"height", rect.Height} }}
                 });
                 return true;
@@ -1179,92 +1668,87 @@ namespace OpenComputerUse
         {
             IntPtr hwnd = GetHwnd(p);
             FocusHwnd(hwnd);
+            DesktopOverlayManager.Show(GetOverlayBounds(true, hwnd), "Focused window", false);
             return new Dictionary<string, object> { {"focused", true}, {"hwnd", hwnd.ToInt64()} };
         }
 
         private static object CmdAppScreenshot(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
+            string include = GetString(p, "include", "both").ToLowerInvariant();
             if (NativeMethods.IsIconic(hwnd))
             {
                 NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
                 Thread.Sleep(120);
             }
             var rect = GetWindowBounds(hwnd);
-            if (rect.Width <= 0 || rect.Height <= 0)
-                throw new InvalidOperationException("Window has invalid bounds");
+            if (rect.Width <= 0 || rect.Height <= 0) throw new InvalidOperationException("Window has invalid bounds");
 
-            int maxWidth = GetInt(p, "maxWidth", 1280);
-            int maxHeight = GetInt(p, "maxHeight", 900);
-            string format = GetString(p, "format", "jpeg");
-            int quality = GetInt(p, "quality", 85);
+            if (GetBool(p, "showOverlay", true))
+                DesktopOverlayManager.Show(new Rectangle(rect.Left, rect.Top, rect.Width, rect.Height), "Inspecting app", false);
 
-            var fullBmp = new Bitmap(rect.Width, rect.Height, PixelFormat.Format24bppRgb);
-            bool captured = false;
-            using (var g = Graphics.FromImage(fullBmp))
+            var res = new Dictionary<string, object>
             {
-                IntPtr hdc = g.GetHdc();
-                try
-                {
-                    captured = NativeMethods.PrintWindow(hwnd, hdc, NativeMethods.PW_RENDERFULLCONTENT);
-                }
-                finally
-                {
-                    g.ReleaseHdc(hdc);
-                }
-            }
+                {"hwnd", hwnd.ToInt64()},
+                {"windowBounds", new Dictionary<string, object> { {"x", rect.Left}, {"y", rect.Top}, {"width", rect.Width}, {"height", rect.Height} }}
+            };
 
-            if (!captured)
+            if (include == "image" || include == "both")
             {
-                FocusHwnd(hwnd);
+                int maxWidth = GetInt(p, "maxWidth", 1280);
+                int maxHeight = GetInt(p, "maxHeight", 900);
+                string format = GetString(p, "format", "jpeg");
+                int quality = GetInt(p, "quality", 85);
+
+                var fullBmp = new Bitmap(rect.Width, rect.Height, PixelFormat.Format24bppRgb);
+                bool captured = false;
                 using (var g = Graphics.FromImage(fullBmp))
                 {
-                    IntPtr hdcDest = g.GetHdc();
-                    IntPtr hdcSrc = NativeMethods.GetDC(IntPtr.Zero);
-                    try
+                    IntPtr hdc = g.GetHdc();
+                    try { captured = NativeMethods.PrintWindow(hwnd, hdc, NativeMethods.PW_RENDERFULLCONTENT); }
+                    finally { g.ReleaseHdc(hdc); }
+                }
+                if (!captured)
+                {
+                    FocusHwnd(hwnd);
+                    using (var g = Graphics.FromImage(fullBmp))
                     {
-                        NativeMethods.BitBlt(hdcDest, 0, 0, rect.Width, rect.Height, hdcSrc, rect.Left, rect.Top, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT);
+                        IntPtr hdcDest = g.GetHdc();
+                        IntPtr hdcSrc = NativeMethods.GetDC(IntPtr.Zero);
+                        try { NativeMethods.BitBlt(hdcDest, 0, 0, rect.Width, rect.Height, hdcSrc, rect.Left, rect.Top, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT); }
+                        finally { NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc); g.ReleaseHdc(hdcDest); }
                     }
-                    finally
+                }
+
+                double scaleX, scaleY;
+                using (var scaled = ResizeBitmap(fullBmp, maxWidth, maxHeight, out scaleX, out scaleY))
+                {
+                    if (_appFrame != null && _appFrame.FullBitmap != null) _appFrame.FullBitmap.Dispose();
+                    _appFrame = new FrameState
                     {
-                        NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc);
-                        g.ReleaseHdc(hdcDest);
-                    }
+                        FullBitmap = fullBmp, OriginX = rect.Left, OriginY = rect.Top,
+                        PhysicalWidth = rect.Width, PhysicalHeight = rect.Height,
+                        ImageWidth = scaled.Width, ImageHeight = scaled.Height,
+                        ScaleX = scaleX, ScaleY = scaleY, Hwnd = hwnd
+                    };
+                    string mime;
+                    byte[] bytes = EncodeBitmap(scaled, format, quality, out mime);
+                    res["imageBase64"] = Convert.ToBase64String(bytes);
+                    res["mimeType"] = mime;
+                    res["imageWidth"] = scaled.Width;
+                    res["imageHeight"] = scaled.Height;
+                    res["scaleX"] = scaleX;
+                    res["scaleY"] = scaleY;
                 }
             }
 
-            double scaleX, scaleY;
-            using (var scaled = ResizeBitmap(fullBmp, maxWidth, maxHeight, out scaleX, out scaleY))
+            if (include == "tree" || include == "both")
             {
-                if (_appFrame != null && _appFrame.FullBitmap != null) _appFrame.FullBitmap.Dispose();
-                _appFrame = new FrameState
-                {
-                    FullBitmap = fullBmp,
-                    OriginX = rect.Left,
-                    OriginY = rect.Top,
-                    PhysicalWidth = rect.Width,
-                    PhysicalHeight = rect.Height,
-                    ImageWidth = scaled.Width,
-                    ImageHeight = scaled.Height,
-                    ScaleX = scaleX,
-                    ScaleY = scaleY,
-                    Hwnd = hwnd
-                };
-
-                string mime;
-                byte[] bytes = EncodeBitmap(scaled, format, quality, out mime);
-                return new Dictionary<string, object>
-                {
-                    {"hwnd", hwnd.ToInt64()},
-                    {"imageBase64", Convert.ToBase64String(bytes)},
-                    {"mimeType", mime},
-                    {"imageWidth", scaled.Width},
-                    {"imageHeight", scaled.Height},
-                    {"windowBounds", new Dictionary<string, object> { {"x", rect.Left}, {"y", rect.Top}, {"width", rect.Width}, {"height", rect.Height} }},
-                    {"scaleX", scaleX},
-                    {"scaleY", scaleY}
-                };
+                var ax = (Dictionary<string, object>)CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"maxResults", GetInt(p, "maxResults", 80)} });
+                res["elements"] = ax["elements"];
+                res["elementCount"] = ax["count"];
             }
+            return res;
         }
 
         private static object CmdAppAxFind(Dictionary<string, object> p)
@@ -1288,7 +1772,6 @@ namespace OpenComputerUse
             _axCache.Clear();
             var items = new List<Dictionary<string, object>>();
             int nextIndex = 1;
-
             var interactiveTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "Button", "Edit", "CheckBox", "RadioButton", "ComboBox", "ListItem",
@@ -1315,9 +1798,7 @@ namespace OpenComputerUse
                         var curProps = el.Current;
                         if (!curProps.IsOffscreen)
                         {
-                            string role = curProps.ControlType != null
-                                ? curProps.ControlType.ProgrammaticName.Replace("ControlType.", "")
-                                : "Unknown";
+                            string role = curProps.ControlType != null ? curProps.ControlType.ProgrammaticName.Replace("ControlType.", "") : "Unknown";
                             string name = curProps.Name ?? "";
                             string autoId = curProps.AutomationId ?? "";
                             string cls = curProps.ClassName ?? "";
@@ -1339,31 +1820,18 @@ namespace OpenComputerUse
                                 int fh = Math.Max(1, (int)Math.Round(br.Height / scaleY));
 
                                 int idx = nextIndex++;
-                                var cached = new CachedAxElement
+                                _axCache[idx] = new CachedAxElement
                                 {
-                                    Index = idx,
-                                    Element = el,
-                                    Role = role,
-                                    Name = name,
-                                    AutomationId = autoId,
-                                    ClassName = cls,
-                                    ScreenX = (int)Math.Round(br.Left),
-                                    ScreenY = (int)Math.Round(br.Top),
-                                    ScreenW = (int)Math.Round(br.Width),
-                                    ScreenH = (int)Math.Round(br.Height),
-                                    FrameX = fx,
-                                    FrameY = fy,
-                                    FrameW = fw,
-                                    FrameH = fh,
-                                    IsEnabled = curProps.IsEnabled,
-                                    HasFocus = curProps.HasKeyboardFocus
+                                    Index = idx, Element = el, Role = role, Name = name, AutomationId = autoId, ClassName = cls,
+                                    ScreenX = (int)Math.Round(br.Left), ScreenY = (int)Math.Round(br.Top),
+                                    ScreenW = (int)Math.Round(br.Width), ScreenH = (int)Math.Round(br.Height),
+                                    FrameX = fx, FrameY = fy, FrameW = fw, FrameH = fh,
+                                    IsEnabled = curProps.IsEnabled, HasFocus = curProps.HasKeyboardFocus
                                 };
-                                _axCache[idx] = cached;
 
                                 var item = new Dictionary<string, object>
                                 {
-                                    {"element_index", idx},
-                                    {"role", role},
+                                    {"element_index", idx}, {"role", role},
                                     {"name", name.Length > 120 ? name.Substring(0, 120) : name},
                                     {"box", new[] { fx, fy, fw, fh }},
                                     {"center", new[] { fx + fw / 2, fy + fh / 2 }},
@@ -1371,6 +1839,12 @@ namespace OpenComputerUse
                                 };
                                 if (!string.IsNullOrEmpty(autoId)) item["automationId"] = autoId;
                                 if (curProps.HasKeyboardFocus) item["focused"] = true;
+                                object valPat;
+                                if ((role == "Edit" || role == "ComboBox") && el.TryGetCurrentPattern(ValuePattern.Pattern, out valPat))
+                                {
+                                    string v = ((ValuePattern)valPat).Current.Value ?? "";
+                                    if (v.Length > 0) item["value"] = v.Length > 80 ? v.Substring(0, 80) : v;
+                                }
                                 items.Add(item);
                             }
                         }
@@ -1399,46 +1873,30 @@ namespace OpenComputerUse
             {
                 _appFrame = new FrameState
                 {
-                    Hwnd = hwnd,
-                    OriginX = rect.Left,
-                    OriginY = rect.Top,
-                    PhysicalWidth = rect.Width,
-                    PhysicalHeight = rect.Height,
-                    ImageWidth = rect.Width,
-                    ImageHeight = rect.Height,
-                    ScaleX = 1.0,
-                    ScaleY = 1.0
+                    Hwnd = hwnd, OriginX = rect.Left, OriginY = rect.Top,
+                    PhysicalWidth = rect.Width, PhysicalHeight = rect.Height,
+                    ImageWidth = rect.Width, ImageHeight = rect.Height, ScaleX = 1.0, ScaleY = 1.0
                 };
             }
 
-            return new Dictionary<string, object>
-            {
-                {"hwnd", hwnd.ToInt64()},
-                {"count", items.Count},
-                {"elements", items}
-            };
+            return new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"count", items.Count}, {"elements", items} };
         }
 
         private static object CmdAppReadElement(Dictionary<string, object> p)
         {
-            int idx = GetInt(p, "element_index", -1);
-            CachedAxElement cached;
-            if (!_axCache.TryGetValue(idx, out cached))
-                throw new ArgumentException("element_index not found. Call app_ax_find first.");
+            IntPtr hwnd = _appFrame != null ? _appFrame.Hwnd : IntPtr.Zero;
+            if (p.ContainsKey("hwnd") && p["hwnd"] != null) hwnd = new IntPtr(Convert.ToInt64(p["hwnd"]));
+            var cached = ResolveCachedElement(hwnd, p);
+            if (cached == null) throw new ArgumentException("element_index or element_name required");
 
             var el = cached.Element;
             var info = new Dictionary<string, object>
             {
-                {"element_index", idx},
-                {"role", cached.Role},
-                {"name", el.Current.Name ?? ""},
-                {"automationId", el.Current.AutomationId ?? ""},
-                {"className", el.Current.ClassName ?? ""},
-                {"enabled", el.Current.IsEnabled},
-                {"focused", el.Current.HasKeyboardFocus},
+                {"element_index", cached.Index}, {"role", cached.Role}, {"name", el.Current.Name ?? ""},
+                {"automationId", el.Current.AutomationId ?? ""}, {"className", el.Current.ClassName ?? ""},
+                {"enabled", el.Current.IsEnabled}, {"focused", el.Current.HasKeyboardFocus},
                 {"box", new[] { cached.FrameX, cached.FrameY, cached.FrameW, cached.FrameH }}
             };
-
             object pat;
             if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
             {
@@ -1446,13 +1904,9 @@ namespace OpenComputerUse
                 info["isReadOnly"] = ((ValuePattern)pat).Current.IsReadOnly;
             }
             if (el.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
-            {
                 info["toggleState"] = ((TogglePattern)pat).Current.ToggleState.ToString();
-            }
             if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat))
-            {
                 info["isSelected"] = ((SelectionItemPattern)pat).Current.IsSelected;
-            }
             return info;
         }
 
@@ -1462,44 +1916,51 @@ namespace OpenComputerUse
             string button = GetString(p, "button", "left");
             int count = GetInt(p, "count", 1);
             bool usePattern = GetBool(p, "usePattern", false);
+            var cached = ResolveCachedElement(hwnd, p);
 
-            if (p.ContainsKey("element_index") && p["element_index"] != null)
+            Dictionary<string, object> res;
+            if (cached != null)
             {
-                int idx = GetInt(p, "element_index", -1);
-                CachedAxElement cached;
-                if (!_axCache.TryGetValue(idx, out cached))
-                    throw new ArgumentException("element_index not found. Call app_ax_find first.");
-
                 if (usePattern && button == "left" && count == 1)
                 {
                     object pat;
                     if (cached.Element.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
                     {
                         ((InvokePattern)pat).Invoke();
-                        return new Dictionary<string, object> { {"clicked", true}, {"method", "InvokePattern"}, {"element_index", idx} };
+                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "InvokePattern"}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        AttachPostInclude(res, hwnd, p);
+                        return res;
                     }
                     if (cached.Element.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
                     {
                         ((TogglePattern)pat).Toggle();
-                        return new Dictionary<string, object> { {"clicked", true}, {"method", "TogglePattern"}, {"element_index", idx} };
+                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "TogglePattern"}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        AttachPostInclude(res, hwnd, p);
+                        return res;
                     }
                 }
 
                 FocusHwnd(hwnd);
                 int cx = cached.ScreenX + cached.ScreenW / 2;
                 int cy = cached.ScreenY + cached.ScreenH / 2;
-                var clickParams = new Dictionary<string, object>
+                res = (Dictionary<string, object>)CmdClick(new Dictionary<string, object>
                 {
                     {"coordinate", new object[] { cx, cy }},
                     {"raw", true},
-                    {"moveMs", GetInt(p, "moveMs", 30)},
+                    {"moveMs", GetInt(p, "moveMs", 70)},
+                    {"label", string.IsNullOrEmpty(cached.Name) ? ("Click " + cached.Role) : ("Click: " + cached.Name)},
                     {"modifiers", p.ContainsKey("modifiers") ? p["modifiers"] : null}
-                };
-                return CmdClick(clickParams, button, count, false);
+                }, button, count, false);
+                res["element_index"] = cached.Index;
+                res["name"] = cached.Name;
+                AttachPostInclude(res, hwnd, p);
+                return res;
             }
 
             FocusHwnd(hwnd);
-            return CmdClick(p, button, count, true);
+            res = (Dictionary<string, object>)CmdClick(p, button, count, true);
+            AttachPostInclude(res, hwnd, p);
+            return res;
         }
 
         private static object CmdAppType(Dictionary<string, object> p)
@@ -1507,26 +1968,35 @@ namespace OpenComputerUse
             IntPtr hwnd = GetHwnd(p);
             string text = GetString(p, "text", "");
             bool replace = GetBool(p, "replace", false);
+            bool autoFindInput = GetBool(p, "autoFindInput", true);
+            var cached = ResolveCachedElement(hwnd, p);
 
-            if (p.ContainsKey("element_index") && p["element_index"] != null)
+            // Auto-locate editable input box inside the app window if user didn't specify element_index/element_name
+            if (cached == null && autoFindInput && !string.Equals(GetString(p, "target", ""), "focused", StringComparison.OrdinalIgnoreCase))
             {
-                int idx = GetInt(p, "element_index", -1);
-                CachedAxElement cached;
-                if (!_axCache.TryGetValue(idx, out cached))
-                    throw new ArgumentException("element_index not found. Call app_ax_find first.");
+                if (_axCache.Count == 0 || (_appFrame != null && _appFrame.Hwnd != hwnd))
+                    CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"maxResults", 80} });
+                cached = _axCache.Values.FirstOrDefault(x => (x.Role == "Edit" || x.Role == "Document") && x.HasFocus && x.IsEnabled)
+                      ?? _axCache.Values.FirstOrDefault(x => x.Role == "Edit" && x.IsEnabled);
+            }
 
+            Dictionary<string, object> res;
+            if (cached != null)
+            {
                 object pat;
                 if (replace && cached.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
                 {
                     var vp = (ValuePattern)pat;
                     if (!vp.Current.IsReadOnly)
                     {
+                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, "Input: " + cached.Name, true);
                         vp.SetValue(text);
-                        return new Dictionary<string, object> { {"typed", text.Length}, {"method", "ValuePattern"}, {"element_index", idx} };
+                        res = new Dictionary<string, object> { {"typed", text.Length}, {"method", "ValuePattern"}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        AttachPostInclude(res, hwnd, p);
+                        return res;
                     }
                 }
-
-                CmdAppClick(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"element_index", idx} });
+                CmdAppClick(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"element_index", cached.Index} });
                 Thread.Sleep(25);
             }
             else
@@ -1541,28 +2011,76 @@ namespace OpenComputerUse
                 CmdKey(new Dictionary<string, object> { {"key", "BackSpace"} });
                 Thread.Sleep(20);
             }
-            return CmdType(p);
+            res = (Dictionary<string, object>)CmdType(p);
+            if (cached != null) { res["element_index"] = cached.Index; res["name"] = cached.Name; }
+            AttachPostInclude(res, hwnd, p);
+            return res;
         }
 
         private static object CmdAppKey(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
             FocusHwnd(hwnd);
-            return CmdKey(p);
+            var res = (Dictionary<string, object>)CmdKey(p);
+            AttachPostInclude(res, hwnd, p);
+            return res;
         }
 
         private static object CmdAppScroll(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
             FocusHwnd(hwnd);
-            return CmdScroll(p, true);
+            var res = (Dictionary<string, object>)CmdScroll(p, true);
+            AttachPostInclude(res, hwnd, p);
+            return res;
         }
 
         private static object CmdAppDrag(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
             FocusHwnd(hwnd);
-            return CmdDrag(p, true);
+            var res = (Dictionary<string, object>)CmdDrag(p, true);
+            AttachPostInclude(res, hwnd, p);
+            return res;
+        }
+
+        private static object CmdAppMenu(Dictionary<string, object> p)
+        {
+            IntPtr hwnd = GetHwnd(p);
+            string pathStr = GetString(p, "path", GetString(p, "item", ""));
+            if (string.IsNullOrWhiteSpace(pathStr)) throw new ArgumentException("path (e.g. 'File > Save') is required");
+            var segments = pathStr.Split(new[] { '>', '/' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToArray();
+            FocusHwnd(hwnd);
+
+            var root = AutomationElement.FromHandle(hwnd);
+            AutomationElement currentScope = root;
+            foreach (var seg in segments)
+            {
+                var cond = new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
+                    new PropertyCondition(AutomationElement.NameProperty, seg, PropertyConditionFlags.IgnoreCase));
+                var found = currentScope.FindFirst(TreeScope.Descendants, cond) ?? root.FindFirst(TreeScope.Descendants, cond);
+                if (found == null) throw new InvalidOperationException("Menu item not found: " + seg);
+
+                object pat;
+                if (found.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat))
+                {
+                    ((ExpandCollapsePattern)pat).Expand();
+                    Thread.Sleep(80);
+                    currentScope = found;
+                }
+                else if (found.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
+                {
+                    ((InvokePattern)pat).Invoke();
+                }
+                else
+                {
+                    var br = found.Current.BoundingRectangle;
+                    CmdClick(new Dictionary<string, object> { {"coordinate", new object[] { br.Left + br.Width / 2, br.Top + br.Height / 2 }}, {"raw", true} }, "left", 1, false);
+                    Thread.Sleep(80);
+                }
+            }
+            return new Dictionary<string, object> { {"invoked", pathStr} };
         }
     }
 }

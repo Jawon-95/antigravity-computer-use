@@ -266,11 +266,12 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'app_screenshot',
-    description: 'Capture a single window cleanly via PrintWindow and establish its window-scoped coordinate frame.',
+    description: 'Capture a single window cleanly via PrintWindow and establish its window-scoped coordinate frame. Supports include: "both" (default), "image", or "tree".',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
+        include: { type: 'string', enum: ['both', 'image', 'tree'] },
         maxWidth: { type: 'number' },
         maxHeight: { type: 'number' },
         format: { type: 'string', enum: ['jpeg', 'png'] }
@@ -314,29 +315,34 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'app_click',
-    description: 'Click inside a target window by element_index (from app_ax_find) OR window-relative coordinate [x, y].',
+    description: 'Click inside a target window by element_index, element_name, OR window-relative coordinate [x, y]. Optionally pass include ("tree"|"image"|"both") to return post-action state in the same call.',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
         element_index: { type: 'number' },
+        element_name: { type: 'string' },
         coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
         button: { type: 'string', enum: ['left', 'right', 'middle'] },
         count: { type: 'number' },
-        usePattern: { type: 'boolean', description: 'Try UIA InvokePattern/TogglePattern before SendInput.' }
+        usePattern: { type: 'boolean', description: 'Try UIA InvokePattern/TogglePattern before SendInput.' },
+        include: { type: 'string', enum: ['tree', 'image', 'both'] }
       }
     }
   },
   {
     name: 'app_type',
-    description: 'Type text into a window or specific element_index (supports replace: true and UIA ValuePattern).',
+    description: 'Type text into a window or specific element_index/element_name (auto-locates editable input boxes when omitted; supports replace: true and UIA ValuePattern).',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
         element_index: { type: 'number' },
+        element_name: { type: 'string' },
+        target: { type: 'string', enum: ['focused', 'auto'] },
         text: { type: 'string' },
-        replace: { type: 'boolean' }
+        replace: { type: 'boolean' },
+        include: { type: 'string', enum: ['tree', 'image', 'both'] }
       },
       required: ['text']
     }
@@ -382,6 +388,30 @@ export const DESKTOP_TOOLS = [
     }
   },
   {
+    name: 'overlay_control',
+    description: 'Control the desktop orange screen-edge glow overlay and virtual cursor ("show", "hide", "enable", "disable", "status").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['show', 'hide', 'enable', 'disable', 'status'] },
+        label: { type: 'string' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'app_menu',
+    description: 'Invoke a desktop application menu path via UIAutomation (e.g. "File > Save" or "Edit > Copy").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hwnd: { type: 'number' },
+        path: { type: 'string', description: 'Menu path separated by ">" or "/".' }
+      },
+      required: ['path']
+    }
+  },
+  {
     name: 'app_batch',
     description: 'Execute a sequence of app-scoped actions on a target hwnd in ONE round-trip.',
     inputSchema: {
@@ -414,8 +444,15 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'tabs_context_mcp',
-    description: 'Get all open tabs and Agent tab group state from the connected browser.',
-    inputSchema: { type: 'object', properties: {} }
+    description: 'Get open tabs and the orange Agent Tab Group state. Pass createIfEmpty: true to automatically create the orange Agent Tab Group + background tab.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        createIfEmpty: { type: 'boolean', description: 'Create orange Agent Tab Group and background tab if empty.' },
+        url: { type: 'string' },
+        active: { type: 'boolean', description: 'Default false so user active tab is never stolen.' }
+      }
+    }
   },
   {
     name: 'tabs_create_mcp',
@@ -596,6 +633,46 @@ export const BROWSER_TOOLS = [
         accept: { type: 'boolean' },
         promptText: { type: 'string' }
       }
+    }
+  },
+  {
+    name: 'file_upload',
+    description: 'Upload local file(s) to an <input type="file"> element via CDP DOM.setFileInputFiles (by ref_N or CSS selector).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'number' },
+        ref: { type: 'string' },
+        selector: { type: 'string' },
+        paths: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['paths']
+    }
+  },
+  {
+    name: 'upload_image',
+    description: 'Inject the last captured screenshot (or provided base64 image) into a file input or drop zone via DataTransfer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'number' },
+        ref: { type: 'string' },
+        selector: { type: 'string' },
+        imageBase64: { type: 'string' },
+        mimeType: { type: 'string' },
+        filename: { type: 'string' }
+      }
+    }
+  },
+  {
+    name: 'gif_creator',
+    description: 'Record browser screenshots during automation sessions ("start_recording", "stop_recording", "export", "clear", "status").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start_recording', 'stop_recording', 'export', 'clear', 'status'] }
+      },
+      required: ['action']
     }
   },
   {

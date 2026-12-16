@@ -23,6 +23,12 @@
   - `tool-registry.mjs`：53 个统一桌面 + 浏览器工具 Schema 与原生 MCP `image` 响应格式化。
   - `bridge-hub.mjs` + `server.mjs` + `client-sdk.mjs`：统一暴露 MCP (`stdio` & `Streamable HTTP`) + REST API，并支持多客户端自动透明代理共享同一浏览器连接。
 
-### Milestone 4: 端到端验证与文档完善 — ✅ 已完成
+### Milestone 4: 端到端验证与文档完善 — ✅ 已完成 (`9435635`)
 - 运行 `npm test`（`test-desktop-engine.mjs` + `test-e2e-bridge.mjs`），全链路 100% 通过。
 - 完善 `README.md` 接入指南，支持直接推送到任意 Git 远程仓库。
+
+### Milestone 5: Claude 体验深度对齐（桌面橙色光效/虚拟鼠标 + 浏览器后台隔离） — ✅ 已完成
+- **桌面端** (`WinAgentHelper.cs`)：新增原生 `WDA_EXCLUDEFROMCAPTURE` 分层窗口橙色边缘呼吸光效、平滑弧线虚拟鼠标、点击波纹、底部悬浮 `Stop (Esc)` 急停条与全局 `Esc` 中断；新增 `overlay_control`、`app_menu`、`element_name` 寻址、`include: "tree"|"image"|"both"` 动作后同返状态、`app_type` 自动定位输入框。
+- **浏览器端** (`background.js` / `visual-indicator.js`)：修复后台标签隔离（默认 `active: false` + `autoDiscardable: false` + 始终路由到橙色 `Agent` 分组标签，绝不抢占用户当前标签页）、`tabs_context_mcp(createIfEmpty: true)`、后台截图 `fromSurface: true` + Compositor 唤醒防卡死、子标签自动归入橙色分组、二次贝塞尔平滑虚拟鼠标、新增 `file_upload` / `upload_image` / `gif_creator`。
+- **统一工具总数**：58 个（Desktop + App-Scoped + Browser），通过 `npm test` 与 `scripts/test-live-desktop-ux.mjs` 全量验证。
+- 撰写详细对照与差异评估报告：[`docs/research/02-claude-parity-and-tradeoffs.md`](./research/02-claude-parity-and-tradeoffs.md)。
