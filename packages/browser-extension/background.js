@@ -57,11 +57,62 @@ async function loadConfig() {
   } catch {}
 }
 
-function updateBadge() {
-  const color = wsState === 'connected' ? '#6366f1' : wsState === 'connecting' ? '#38bdf8' : '#64748b';
-  const text = wsState === 'connected' ? 'ON' : '';
-  chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
-  chrome.action.setBadgeText({ text }).catch(() => {});
+let cachedIconBitmap = null;
+
+async function getBaseIconBitmap() {
+  if (cachedIconBitmap) return cachedIconBitmap;
+  try {
+    const res = await fetch(chrome.runtime.getURL('icons/icon-48.png'));
+    const blob = await res.blob();
+    cachedIconBitmap = await createImageBitmap(blob);
+    return cachedIconBitmap;
+  } catch {
+    return null;
+  }
+}
+
+async function updateBadge() {
+  // Never draw blocky text badges over the Antigravity logo!
+  chrome.action.setBadgeText({ text: '' }).catch(() => {});
+  const statusLabel = wsState === 'connected'
+    ? 'Antigravity Computer Use — Connected'
+    : wsState === 'connecting'
+      ? 'Antigravity Computer Use — Connecting...'
+      : 'Antigravity Computer Use — Disconnected';
+  chrome.action.setTitle({ title: statusLabel }).catch(() => {});
+
+  const bmp = await getBaseIconBitmap();
+  if (!bmp) return;
+
+  try {
+    const size = 32;
+    const canvas = new OffscreenCanvas(size, size);
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, size, size);
+
+    if (wsState === 'disconnected') {
+      ctx.globalAlpha = 0.5;
+    }
+    ctx.drawImage(bmp, 0, 0, size, size);
+    ctx.globalAlpha = 1.0;
+
+    // Subtle 4.5px status dot at bottom-right corner (non-intrusive, <5% area)
+    const dotR = 4.5;
+    const cx = size - dotR - 1;
+    const cy = size - dotR - 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, dotR + 1.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#0b0e1a';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+    ctx.fillStyle = wsState === 'connected' ? '#22c55e' : wsState === 'connecting' ? '#38bdf8' : '#64748b';
+    ctx.fill();
+
+    const imageData = ctx.getImageData(0, 0, size, size);
+    await chrome.action.setIcon({ imageData: { 32: imageData } });
+  } catch {}
 }
 
 function scheduleReconnect() {
