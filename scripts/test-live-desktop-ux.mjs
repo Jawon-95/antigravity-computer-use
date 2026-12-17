@@ -64,13 +64,21 @@ try {
   assert.equal(clip.text, 'antigravity-cu-clip-ok');
   console.log('  clipboard read/write round-trip OK');
 
-  // Re-enable collision watch and hide overlay cleanly (verify Win32 IsWindowVisible == false!)
-  await engine.call('overlay_control', { action: 'hide', collisionWatch: true });
-  await new Promise((r) => setTimeout(r, 120));
-  const hiddenStatus = await engine.call('overlay_control', { action: 'status' });
-  assert.equal(hiddenStatus.glowVisible, false, 'Glow overlay MUST be hidden after hide');
-  assert.equal(hiddenStatus.stopBarVisible, false, 'Stop bar pill MUST be hidden after hide (no stuck black oval)');
-  console.log('  overlay hide verified (glowVisible=false, stopBarVisible=false)');
+  // Re-enable collision watch and test REAL click on Desktop Top Stop button -> must set emergencyStopped=true and hide overlay!
+  const disp = (await engine.call('list_displays')).displays[0];
+  const stopX = Math.round((disp.width / 2 + 110) / shot.scaleX);
+  const stopY = Math.round(26 / shot.scaleY);
+  await engine.call('overlay_control', { action: 'show', label: 'Click Stop Test', collisionWatch: false });
+  await new Promise((r) => setTimeout(r, 150));
+  await engine.call('left_click', { coordinate: [stopX, stopY] });
+  await new Promise((r) => setTimeout(r, 150));
+  const afterStopClick = await engine.call('session_guard_state');
+  assert.equal(afterStopClick.emergencyStopped, true, 'Clicking desktop Stop pill MUST trigger emergencyStopped=true');
+  const hiddenStatus = await engine.call('overlay_control', { action: 'status', collisionWatch: true });
+  assert.equal(hiddenStatus.glowVisible, false, 'Glow overlay MUST be hidden after Stop click');
+  assert.equal(hiddenStatus.stopBarVisible, false, 'Stop bar pill MUST be hidden after Stop click');
+  await engine.call('session_guard_state', { resetEsc: true });
+  console.log('  REAL click on Desktop Stop pill verified (emergencyStopped=true, glowVisible=false, stopBarVisible=false)');
   console.log('LIVE DESKTOP AUTOMATION TEST PASSED!');
 } finally {
   if (notepadProc && !notepadProc.killed) {

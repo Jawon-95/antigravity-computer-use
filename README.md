@@ -1,78 +1,84 @@
 # antigravity-computer-use
 
-An MCP server for Windows desktop and Chrome/Edge browser automation, built for Google Antigravity.
+A 63-tool MCP server for Windows desktop and login-free Chrome/Edge browser automation, built for Google Antigravity with full Claude Computer Use v2.0 parity.
 
-## Features
+## Quick Install & Update (Zero-Dependency, No Rust Required)
 
-### Windows Desktop (`packages/desktop-mcp`)
-- **Native helper (`agy-desktop-helper.exe`)**: Compiled locally on Windows using the built-in .NET `csc.exe`.
-- **App-scoped mode (`app_*`)**: List windows, capture individual windows (`PrintWindow`), query UI Automation (UIA) trees, and interact with controls via UIA patterns or `PostMessage` in the background before falling back to foreground input.
-- **Full-screen mode**: Screen capture, region `zoom` (preserving original screenshot coordinates), mouse/keyboard actions (including Unicode text input), drag, scroll, multi-display switching, clipboard read/write, and action batching (`computer_batch`, `app_batch`).
-- **Safety & overlay**: Screen/window border overlay excluded from screenshots (`WDA_EXCLUDEFROMCAPTURE`), virtual cursor, automatic pause when the physical mouse moves, and `Esc` to stop.
+> **AI-assisted setup**: New and existing users can simply paste this repository URL into Antigravity and ask it to install or update `antigravity-computer-use` — `npm run setup` handles everything automatically.
 
-### Chrome / Edge Extension (`packages/browser-extension`)
-- **Local WebSocket bridge**: Connects to `ws://127.0.0.1:18792` and reuses your existing browser tabs, sessions, and cookies without separate sign-in.
-- **Background tab group**: Creates a dedicated blue `Antigravity` tab group with background tabs (`active: false`) so tasks run without switching away from your active tab.
-- **Compact snapshots & diff**: `read_page` prunes redundant wrapper nodes, skips off-screen elements by default, redacts sensitive inputs (passwords/OTP), and supports `mode: "diff"` and `find` to return only changed or matching elements.
-- **Browser tools**: Single or multi-field `form_input` (with optional `submit` and `returnDiff`), `browser_computer` (coordinate or `ref_N` targeting), `browser_batch`, `javascript_tool`, `file_upload`, `handle_dialog`, and console/network/download inspection.
+### Requirements
 
-## Requirements
-
-- Windows 10 / 11
+- Windows 10 / 11 (x64)
 - Node.js 18+
 - Microsoft Edge or Google Chrome
+- *(Optional)* Rust (`cargo`) is **not required** — a prebuilt Windows x64 `antigravity-native-binding.node` is included. Only needed if you want to modify and recompile `packages/desktop-native-rs`.
 
-## Setup
-
-### 1. Clone and build the desktop helper
+### New Users (First-Time Install)
 
 ```powershell
 git clone https://github.com/Jawon-95/antigravity-computer-use.git
 cd antigravity-computer-use
-node packages/desktop-mcp/scripts/build-native.mjs --force
+npm run setup
 ```
 
-### 2. Register the MCP server
+`npm run setup` automatically:
+1. Verifies the prebuilt native Rust N-API engine (`packages/desktop-mcp/bin/antigravity-native-binding.node`).
+2. Registers `antigravity-computer-use` in `%USERPROFILE%\.gemini\config\mcp_config.json` (and Antigravity IDE config if present) using your local `node.exe` and repo path.
+3. Installs the global skill to `%USERPROFILE%\.gemini\config\skills\antigravity-computer-use\SKILL.md`.
 
-Add `antigravity-computer-use` to `%USERPROFILE%\.gemini\config\mcp_config.json` (replace placeholders with your absolute paths using forward slashes `/`):
+Then complete the 2 one-time UI steps:
+1. Open `edge://extensions` (or `chrome://extensions`) -> enable **Developer mode** -> click **Load unpacked** -> select `<repo>\packages\browser-extension`.
+2. Restart Antigravity once. A green status dot on the extension icon indicates the bridge is connected.
 
-```json
-{
-  "mcpServers": {
-    "antigravity-computer-use": {
-      "command": "<path-to-node.exe>",
-      "args": [
-        "<path-to-repo>/packages/mcp-bridge/src/server.mjs",
-        "--stdio"
-      ]
-    }
-  }
-}
-```
-
-Optionally copy the included skill file to your global skills directory:
+### Existing Users (Update to v2.0)
 
 ```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\config\skills\antigravity-computer-use" | Out-Null
-Copy-Item ".agents\skills\antigravity-computer-use\SKILL.md" "$env:USERPROFILE\.gemini\config\skills\antigravity-computer-use\SKILL.md"
+cd <path-to-repo>
+git pull
+npm run update
 ```
 
-### 3. Load the browser extension
+Then:
+1. Click **Reload** on **Antigravity Computer Use** in `edge://extensions` (or `chrome://extensions`) and refresh open target tabs.
+2. Restart Antigravity once to load the updated native `.node` addon and MCP bridge.
 
-1. Open `edge://extensions` (or `chrome://extensions`).
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select `<path-to-repo>\packages\browser-extension`.
-4. In Antigravity, open **MCP Servers** and click **Refresh** (or restart Antigravity). A green status dot on the extension icon indicates the bridge is connected.
+*(Optional: to rebuild the Rust native addon from source after modifying `.rs` files, run `npm run setup -- --rebuild-rust` or `npm run build`.)*
+
+---
+
+## Features (v2.0)
+
+### Windows Desktop Engine (`packages/desktop-native-rs` + `packages/desktop-mcp`)
+- **In-process Rust N-API engine (`antigravity-native-binding.node`)**: Non-blocking libuv worker-pool dispatch (`callCommandAsync`), Windows Graphics Capture (WGC + D3D11) with DPI-aligned `PrintWindow` fallback, AVX2/SSE4 SIMD scaling (`fast_image_resize`), and 28px/token budget scaling with frame-locked `scale ∈ [0.1, 1.0]`.
+- **App-scoped background-first control (`app_*`)**:
+  - 3-rung execution: COM `CUIAutomation8` patterns (with 3-failure 5s skip cache) -> Win32 `BM_CLICK`/`EM_REPLACESEL`/`PostMessage` -> verified foreground `SendInput`.
+  - Silent Win32 `HMENU` + UIA `MenuBar` (`app_menu`), occluded Chromium wake (`TaskListThumbnailWnd`), cloak-restore for minimized windows (`DWMWA_CLOAK`), cross-Virtual-Desktop support (`IVirtualDesktopManager`), and `FOLDERID_AppsFolder` AUMID launching.
+  - Zero-image `include: "tree"` mode and `app_batch` / `computer_batch` with frame locking and smart early-exit `wait` (64×40 luma diff).
+- **Concurrent-use & user-preemption guards**:
+  - Live window geometry tracking: auto-compensates pure window movement (`windowMovedCompensated`), fast-fails cleanly on resize/minimize/hide/close/hung/cross-desktop/modal-dialog lock.
+  - Verified foreground acquisition (`cuWaitForWindowUnderCursor`) + atomic last-millisecond `WindowFromPoint` hit-test right before mouse press, mid-typing/mid-drag focus & `CollisionWatch` guards (with optical-mouse jitter filtering), Lock/UAC & Admin UIPI elevation detection, and instant `Esc` / Stop-pill abort.
+
+### Chrome / Edge Extension (`packages/browser-extension`)
+- **Zero-login, zero-consent-popup local bridge**: Connects via `ws://127.0.0.1:18792`, attaches `chrome.debugger` strictly on demand, and auto-detaches after 20s idle (`idle-20s`).
+- **Isolated orange `Antigravity` Tab Group**: Runs in background tabs (`active: false`) with Windows 16×16 screencast keep-alive, silent Web Audio keep-alive, and auto-mute focus emulation so your active tab is never stolen.
+- **Pixel-accurate Claude visual indicator**: Closed Shadow DOM terracotta border glow, Fitts-Law Web Animations virtual cursor, and auto-dodging Top/Bottom Page Tag with working `Stop` button.
+- **Compact accessibility tree & preemption guards**: Same-origin `<iframe>` + Shadow DOM `<slot>` traversal, `mode: "diff"`, sensitive input redaction & full-res `#808080` masking (including `zoom`/`upload_image`), disabled/hidden/covered element probes (`coveredBy`), stale scroll/resize coordinate guards, `target="_blank"` new-tab reporting (`openedTab`), `file_upload` (base64 & local paths), `gif_creator` (GIF89a), `read_downloads`, and `browser_batch` with cross-host, navigation, and dialog auto-stop.
+
+---
 
 ## Testing
 
+Runs all 6 real-machine test suites (including the 63/63 tool regression matrix, preemption/occlusion tests, and real Desktop & Browser Stop-button abort tests):
+
 ```powershell
 npm test
-node scripts/test-real-edge-extension.mjs
 ```
 
 ## Structure
 
-- `packages/desktop-mcp` — Windows C# desktop helper and Node.js client
-- `packages/browser-extension` — Chrome/Edge MV3 extension (CDP, accessibility tree, popup)
-- `packages/mcp-bridge` — MCP stdio/HTTP server and WebSocket bridge hub
+- `packages/desktop-native-rs` — Rust N-API Windows desktop engine (`antigravity-native-binding.node`)
+- `packages/desktop-mcp` — Prebuilt addon (`bin/`), Node.js engine wrapper, and build script
+- `packages/browser-extension` — Chrome/Edge MV3 extension (CDP, accessibility tree, visual indicator, GIF89a)
+- `packages/mcp-bridge` — 63-tool MCP stdio/HTTP server and WebSocket bridge hub
+- `scripts/setup.mjs` — One-command installer & updater
+- `docs/research` — Architecture & Claude Computer Use parity documentation

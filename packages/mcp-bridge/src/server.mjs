@@ -28,8 +28,8 @@ function parseArgs(argv) {
 async function handleMcpJsonRpc(hub, req) {
   const { id, method, params } = req;
 
-  // Notifications have no id
-  if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+  // JSON-RPC 2.0 notifications have no id and MUST NOT receive a response
+  if (id === undefined || method === 'notifications/initialized' || method === 'notifications/cancelled') {
     return null;
   }
 
@@ -88,13 +88,24 @@ async function handleMcpJsonRpc(hub, req) {
   };
 }
 
+const MAX_HTTP_BODY_BYTES = 64 * 1024 * 1024;
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > MAX_HTTP_BODY_BYTES) {
+        req.destroy();
+        reject(new Error('Request body exceeds 64MB limit'));
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('end', () => {
       try {
-        const raw = Buffer.concat(chunks).toString('utf8');
+        const raw = Buffer.concat(chunks, total).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
       } catch (err) {
         reject(err);
@@ -169,6 +180,7 @@ function startHttpServer(hub, httpPort) {
       res.end(JSON.stringify({ ok: false, error: 'Not found' }));
     });
 
+    server.requestTimeout = 130000;
     server.once('error', reject);
     server.listen(httpPort, '127.0.0.1', () => {
       server.removeListener('error', reject);
@@ -200,6 +212,11 @@ async function main() {
   if (hub.hostingWs) {
     httpServer = await startHttpServer(hub, args.httpPort).catch(() => null);
   }
+  hub.onTakeover = async () => {
+    if (!httpServer) {
+      httpServer = await startHttpServer(hub, args.httpPort).catch(() => null);
+    }
+  };
 
   const rl = readline.createInterface({ input: process.stdin });
   rl.on('line', async (line) => {
@@ -207,12 +224,27 @@ async function main() {
     let req;
     try {
       req = JSON.parse(line);
-    } catch {
+    } catch (err) {
+      process.stdout.write(JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: `Parse error: ${err?.message || 'Invalid JSON'}` },
+      }) + '\n');
       return;
     }
-    const resp = await handleMcpJsonRpc(hub, req);
-    if (resp !== null) {
-      process.stdout.write(JSON.stringify(resp) + '\n');
+    try {
+      const resp = await handleMcpJsonRpc(hub, req);
+      if (resp !== null) {
+        process.stdout.write(JSON.stringify(resp) + '\n');
+      }
+    } catch (err) {
+      if (req && req.id !== undefined) {
+        process.stdout.write(JSON.stringify({
+          jsonrpc: '2.0',
+          id: req.id,
+          error: { code: -32603, message: `Internal error: ${err?.message || String(err)}` },
+        }) + '\n');
+      }
     }
   });
 

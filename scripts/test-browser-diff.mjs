@@ -91,7 +91,7 @@ try {
   const visScript = fs.readFileSync(path.resolve('packages/browser-extension/content/visual-indicator.js'), 'utf8');
   await cdp('Runtime.evaluate', { expression: axScript });
   await cdp('Runtime.evaluate', { expression: visScript });
-  const evalVal = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, returnByValue: true })).result.value;
+  const evalVal = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result.value;
 
   // 1. Test display:contents traversal + compact pruning + sensitive redaction + select options + viewport pruning
   const full = await evalVal('window.__agyBridge.generateTree({ filter: "interactive", mode: "full" })');
@@ -148,20 +148,42 @@ try {
   assert.ok(diff2.diff.includes('+ alert "添加成功"'));
   assert.ok(/- +dialog/.test(diff2.diff));
 
-  // 5. Verify pixel-matched Claude virtual cursor mounts cleanly in Shadow DOM
+  // 5. Verify pixel-matched Claude virtual cursor + REAL trusted clicks on Move (↑/↓) and Stop buttons!
   const cursorCheck = await evalVal(`(() => {
     window.__agyVisualIndicator.moveCursor(200, 150, 'Click: 添加任务', 0, true);
-    const host = document.getElementById('agy-visual-overlay-host');
-    const pathD = host?.shadowRoot?.querySelector('.agy-cursor-arrow path')?.getAttribute('d');
-    const fill = host?.shadowRoot?.querySelector('.agy-cursor-arrow path')?.getAttribute('fill');
-    const lbl = host?.shadowRoot?.querySelector('.agy-cursor-label')?.getAttribute('data-words');
-    return { mounted: !!host, pathD, fill, lbl };
+    return window.__agyVisualIndicator.getState();
   })()`);
   assert.equal(cursorCheck.mounted, true);
-  assert.equal(cursorCheck.pathD, 'M2.2 1.6 L15.4 7.9 L9.5 9.8 L7.2 15.8 Z');
-  assert.equal(cursorCheck.fill, 'rgb(198, 97, 63)');
+  assert.equal(cursorCheck.visible, true, 'Overlay MUST be visibly rendered');
+  assert.equal(cursorCheck.closedShadow, true, 'Overlay MUST use Closed Shadow DOM (Claude parity)');
+  assert.equal(cursorCheck.pathD, 'M3.17 2.68 L13.50 7.61 L10.47 8.58 Q8.83 9.11 8.21 10.72 L7.06 13.72 Z');
+  assert.equal(cursorCheck.fill, '#d97757');
+  assert.equal(cursorCheck.doubleStroked, true, 'Claude 1.0.118 cursor MUST use double-stroked rounded paths');
   assert.equal(cursorCheck.lbl, 'Click: 添加任务');
-  console.log('--- PIXEL-MATCHED CLAUDE CURSOR VERIFIED ---', JSON.stringify(cursorCheck));
+  assert.ok(Array.isArray(cursorCheck.moveCenter), 'Move button must have clickable geometry');
+  assert.ok(Array.isArray(cursorCheck.stopCenter), 'Stop button must have clickable geometry');
+  console.log('--- PIXEL-MATCHED CLAUDE CURSOR (CLOSED SHADOW DOM) VERIFIED ---', JSON.stringify(cursorCheck));
+
+  // 5b. Real trusted CDP click on Move button (↑/↓) -> MUST flip Page Tag between top and bottom!
+  const beforeAt = cursorCheck.tagAt;
+  const beforeTop = cursorCheck.tagRect.top;
+  const [mx, my] = cursorCheck.moveCenter;
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mx, y: my, button: 'left', buttons: 0, clickCount: 1 });
+  const afterMove = await evalVal('window.__agyVisualIndicator.getState()');
+  assert.notEqual(afterMove.tagAt, beforeAt, `Move button click MUST toggle tagAt (stayed ${beforeAt})`);
+  assert.ok(Math.abs(afterMove.tagRect.top - beforeTop) > 100, 'Page Tag MUST physically move between top and bottom of viewport');
+  console.log(`--- REAL CLICK ON MOVE BUTTON VERIFIED (${beforeAt} top=${beforeTop} -> ${afterMove.tagAt} top=${afterMove.tagRect.top}) ---`);
+
+  // 5c. Real trusted CDP click on Stop button -> MUST immediately hide & unmount the entire overlay!
+  const [sx, sy] = afterMove.stopCenter;
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: sx, y: sy, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: sx, y: sy, button: 'left', buttons: 0, clickCount: 1 });
+  const afterStop = await evalVal('({ state: window.__agyVisualIndicator.getState(), domExists: !!document.getElementById("agy-visual-overlay-host") })');
+  assert.equal(afterStop.state.active, false, 'Stop click MUST set active=false');
+  assert.equal(afterStop.state.visible, false, 'Stop click MUST visually hide the overlay');
+  assert.equal(afterStop.domExists, false, 'Stop click MUST unmount overlay host from DOM');
+  console.log('--- REAL CLICK ON STOP BUTTON VERIFIED (overlay immediately hidden & unmounted) ---');
 
   ws.close();
   console.log('\nALL REAL-EDGE DIFF, DISPLAY:CONTENTS, REDACTION, ARIA SWITCH & CURSOR TESTS PASSED!');

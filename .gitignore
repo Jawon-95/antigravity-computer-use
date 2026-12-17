@@ -5,5 +5,7 @@ dist/
 Thumbs.db
 packages/desktop-mcp/bin/*.exe
 packages/desktop-mcp/bin/*.pdb
+packages/desktop-mcp/bin/*.node.old.*
+packages/desktop-native-rs/target/
 .env
 .env.local

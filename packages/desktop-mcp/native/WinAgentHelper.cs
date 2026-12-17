@@ -356,34 +356,34 @@ namespace AntigravityComputerUse
                 g.Clear(Color.Transparent);
 
                 var outer = new RectangleF(1f, 1f, PillWidth - 2f, PillHeight - 2f);
-                using (var bgPath = CreateRoundedRect(outer, 17f))
-                using (var bgBrush = new SolidBrush(Color.FromArgb(236, 15, 18, 34)))
-                using (var borderGrad = new LinearGradientBrush(outer, Color.FromArgb(220, 99, 102, 241), Color.FromArgb(220, 56, 189, 248), 0f))
-                using (var borderPen = new Pen(borderGrad, 1.4f))
+                // Claude-aligned Terracotta Page Tag (#B95837) + crisp dark Stop pill (#191919)
+                using (var bgPath = CreateRoundedRect(outer, 14f))
+                using (var bgBrush = new SolidBrush(Color.FromArgb(245, 185, 88, 55)))
+                using (var borderPen = new Pen(Color.FromArgb(160, 255, 255, 255), 1.0f))
                 {
                     g.FillPath(bgBrush, bgPath);
                     g.DrawPath(borderPen, bgPath);
                 }
 
-                // Glowing Cyan status dot
-                using (var haloBr = new SolidBrush(Color.FromArgb(75, 56, 189, 248)))
-                using (var dotBr = new SolidBrush(Color.FromArgb(255, 56, 189, 248)))
+                // Glowing white status dot
+                using (var haloBr = new SolidBrush(Color.FromArgb(80, 255, 255, 255)))
+                using (var dotBr = new SolidBrush(Color.White))
                 {
                     g.FillEllipse(haloBr, 11f, 12f, 14f, 14f);
                     g.FillEllipse(dotBr, 14f, 15f, 8f, 8f);
                 }
 
                 // Status text
-                using (var font = new Font("Segoe UI", 9f, FontStyle.Regular))
-                using (var fg = new SolidBrush(Color.FromArgb(245, 226, 232, 240)))
+                using (var font = new Font("Segoe UI", 9f, FontStyle.Bold))
+                using (var fg = new SolidBrush(Color.White))
                 using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center })
                 {
                     g.DrawString(display, font, fg, new RectangleF(30f, 1f, 166f, PillHeight - 2f), sf);
                 }
 
-                // Clickable Stop (Esc) button
-                using (var btnPath = CreateRoundedRect(StopBtnRect, 11f))
-                using (var btnBr = new SolidBrush(_hoverStop ? Color.FromArgb(255, 129, 140, 248) : Color.FromArgb(255, 99, 102, 241)))
+                // Clickable Stop (Esc) button (#191919 -> #3C3C3C hover, matching Claude #claude-page-tag-stop)
+                using (var btnPath = CreateRoundedRect(StopBtnRect, 8f))
+                using (var btnBr = new SolidBrush(_hoverStop ? Color.FromArgb(255, 60, 60, 60) : Color.FromArgb(255, 25, 25, 25)))
                 using (var btnFont = new Font("Segoe UI", 8.5f, FontStyle.Bold))
                 using (var btnFg = new SolidBrush(Color.White))
                 using (var btnSf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
@@ -632,13 +632,11 @@ namespace AntigravityComputerUse
             }
 
             double tSec = Clock.ElapsedMilliseconds / 1000.0;
-            double pulse = 0.78 + 0.22 * Math.Sin(tSec * 2.4);
-            double hueWave = 0.5 + 0.5 * Math.Sin(tSec * 1.3);
+            double pulse = 0.65 + 0.35 * (0.5 + 0.5 * Math.Sin(tSec * 3.14159));
 
-            // Antigravity Aurora Palette for Edge Glow: Electric Indigo (#6366F1) <-> Cosmic Violet (#8B5CF6) <-> Luminous Cyan (#38BDF8)
-            var cIndigo = Color.FromArgb(99, 102, 241);
-            var cViolet = Color.FromArgb(139, 92, 246);
-            var cCyan = Color.FromArgb(56, 189, 248);
+            // Exact Claude Terracotta Brand Glow: rgb(198, 97, 63) solid 4px edge + soft pulsing inner glow
+            var cBrand = Color.FromArgb(198, 97, 63);
+            var cWarm = Color.FromArgb(217, 119, 87);
 
             using (var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(bmp))
@@ -647,22 +645,22 @@ namespace AntigravityComputerUse
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
 
-                int layers = 11;
-                var fullRect = new Rectangle(0, 0, bounds.Width, bounds.Height);
-                for (int i = 0; i < layers; i++)
+                // Solid 4px non-pulsing frame edge (exact Claude #claude-agent-glow-border::after)
+                using (var solidPen = new Pen(Color.FromArgb(240, cBrand), 4f))
                 {
-                    double frac = 1.0 - (double)i / layers;
-                    int alpha = (int)Math.Round((i == 0 ? 228 : 128 * frac * frac) * pulse);
-                    int thickness = i == 0 ? 4 : 3;
-                    int inset = i * 3;
+                    g.DrawRectangle(solidPen, 2f, 2f, bounds.Width - 4f, bounds.Height - 4f);
+                }
+                // Soft breathing inner glow layers (6px..24px)
+                int layers = 7;
+                for (int i = 1; i <= layers; i++)
+                {
+                    double frac = 1.0 - (double)i / (layers + 1);
+                    int alpha = (int)Math.Round(115 * frac * frac * pulse);
+                    int inset = 4 + (i - 1) * 3;
                     if (bounds.Width - inset * 2 <= 4 || bounds.Height - inset * 2 <= 4) break;
-
-                    var startC = LerpColor(cIndigo, cCyan, hueWave, alpha);
-                    var endC = LerpColor(cCyan, cViolet, hueWave, alpha);
-                    using (var grad = new LinearGradientBrush(fullRect, startC, endC, (float)((tSec * 28) % 360)))
-                    using (var pen = new Pen(grad, thickness))
+                    using (var pen = new Pen(Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), cWarm), 3f))
                     {
-                        g.DrawRectangle(pen, inset + thickness / 2f, inset + thickness / 2f, bounds.Width - inset * 2 - thickness, bounds.Height - inset * 2 - thickness);
+                        g.DrawRectangle(pen, inset + 1.5f, inset + 1.5f, bounds.Width - inset * 2 - 3f, bounds.Height - inset * 2 - 3f);
                     }
                 }
 
@@ -792,8 +790,9 @@ namespace AntigravityComputerUse
         public Bitmap FullBitmap;
         public int OriginX; public int OriginY;
         public int PhysicalWidth; public int PhysicalHeight;
-        public int ImageWidth; public int ImageHeight;
-        public double ScaleX; public double ScaleY;
+        public int FrameWidth; public int FrameHeight;   // scale=1 reference frame (coordinates ALWAYS map here!)
+        public int ImageWidth; public int ImageHeight;   // actual returned image dims (= Frame * scale)
+        public double ScaleX; public double ScaleY;      // Physical / Frame
         public IntPtr Hwnd;
     }
 
@@ -858,7 +857,12 @@ namespace AntigravityComputerUse
                 if (ch >= 'a' && ch <= 'z') return (ushort)char.ToUpperInvariant(ch);
                 if (ch >= 'A' && ch <= 'Z') { needsShift = true; return (ushort)ch; }
                 if (ch >= '0' && ch <= '9') return (ushort)ch;
-                short scanned = NativeMethods.VkKeyScanEx(ch, NativeMethods.GetKeyboardLayout(0));
+                // Claude cuKeySequenceFor parity: query the FOREGROUND thread's real keyboard layout (not helper's own thread!)
+                IntPtr fg = NativeMethods.GetForegroundWindow();
+                uint fgPid;
+                uint fgThread = fg != IntPtr.Zero ? NativeMethods.GetWindowThreadProcessId(fg, out fgPid) : 0;
+                IntPtr hkl = NativeMethods.GetKeyboardLayout(fgThread);
+                short scanned = NativeMethods.VkKeyScanEx(ch, hkl);
                 if (scanned != -1) { needsShift = ((scanned >> 8) & 1) != 0; return (ushort)(scanned & 0xFF); }
             }
             return 0;
@@ -870,6 +874,8 @@ namespace AntigravityComputerUse
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         private static int _activeDisplayIndex = 0;
         private static FrameState _screenFrame = null;
+        private static FrameState _pendingScreenFrame = null;
+        private static bool _batchFrameLocked = false;
         private static FrameState _appFrame = null;
         private static Dictionary<int, CachedAxElement> _axCache = new Dictionary<int, CachedAxElement>();
         private static IntPtr _axCacheHwnd = IntPtr.Zero;
@@ -885,6 +891,7 @@ namespace AntigravityComputerUse
             }
             catch { try { NativeMethods.SetProcessDPIAware(); } catch { } }
 
+            InputGuardHooks.EnsureStarted();
             Console.InputEncoding = new UTF8Encoding(false);
             Console.OutputEncoding = new UTF8Encoding(false);
 
@@ -904,7 +911,7 @@ namespace AntigravityComputerUse
                             ? (Dictionary<string, object>)req["params"]
                             : new Dictionary<string, object>();
 
-                        if (cmd != "ping" && cmd != "overlay_control")
+                        if (cmd != "ping" && cmd != "overlay_control" && cmd != "session_guard_state")
                         {
                             if (DesktopOverlayManager.EmergencyStopped && GetBool(p, "respectStop", false))
                                 throw new InvalidOperationException("Desktop automation stopped by user (Esc / Stop button)");
@@ -922,6 +929,8 @@ namespace AntigravityComputerUse
             }
             finally
             {
+                ChromiumOcclusionWake.Release();
+                InputGuardHooks.Shutdown();
                 DesktopOverlayManager.Shutdown();
             }
         }
@@ -965,7 +974,7 @@ namespace AntigravityComputerUse
                 case "list_apps": return CmdListApps();
                 case "open_application": return CmdOpenApplication(p);
 
-                // App-Scoped Mode (Background-first + Smart Foreground Fallback)
+                // App-Scoped Mode (3-Rung Background-First + Tripwire Rollback + Smart Fallback)
                 case "app_list_windows": return CmdAppListWindows(p);
                 case "app_focus": return CmdAppFocus(p);
                 case "app_screenshot": return CmdAppScreenshot(p);
@@ -979,6 +988,10 @@ namespace AntigravityComputerUse
                 case "app_scroll": return CmdAppScroll(p);
                 case "app_drag": return CmdAppDrag(p);
                 case "app_menu": return CmdAppMenu(p);
+                case "app_release": return CmdAppRelease();
+                case "app_bring_to_current_space": return CmdAppBringToCurrentSpace(p);
+                case "session_guard_state": return CmdSessionGuardState(p);
+                case "batch_frame_lock": return CmdBatchFrameLock(p);
 
                 default: throw new InvalidOperationException("Unknown command: " + cmd);
             }
@@ -1104,45 +1117,12 @@ namespace AntigravityComputerUse
             NativeMethods.SendInput(1, inp, Marshal.SizeOf(typeof(NativeMethods.INPUT)));
         }
 
-        // Pre-click PixelCompare: checks if a 28x28 patch around (physX, physY) changed dramatically since last full screenshot
+        // Fast 9x9 LockBits PixelCompare (exact Claude Me/Ne 9x9 patch parity, <1ms)
         private static string CheckStalePixels(int physX, int physY, bool appScoped)
         {
             FrameState fs = appScoped ? _appFrame : _screenFrame;
             if (fs == null || fs.FullBitmap == null) return null;
-            int localX = physX - fs.OriginX;
-            int localY = physY - fs.OriginY;
-            int half = 14;
-            if (localX - half < 0 || localY - half < 0 || localX + half >= fs.PhysicalWidth || localY + half >= fs.PhysicalHeight)
-                return null;
-
-            int size = half * 2;
-            using (var livePatch = new Bitmap(size, size, PixelFormat.Format24bppRgb))
-            {
-                using (var g = Graphics.FromImage(livePatch))
-                {
-                    IntPtr hdcDest = g.GetHdc();
-                    IntPtr hdcSrc = NativeMethods.GetDC(IntPtr.Zero);
-                    try { NativeMethods.BitBlt(hdcDest, 0, 0, size, size, hdcSrc, physX - half, physY - half, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT); }
-                    finally { NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc); g.ReleaseHdc(hdcDest); }
-                }
-
-                int total = 0, diff = 0;
-                for (int y = 0; y < size; y += 2)
-                {
-                    for (int x = 0; x < size; x += 2)
-                    {
-                        var c1 = fs.FullBitmap.GetPixel(localX - half + x, localY - half + y);
-                        var c2 = livePatch.GetPixel(x, y);
-                        int delta = Math.Abs(c1.R - c2.R) + Math.Abs(c1.G - c2.G) + Math.Abs(c1.B - c2.B);
-                        total++;
-                        if (delta > 65) diff++;
-                    }
-                }
-                double ratio = total > 0 ? (double)diff / total : 0;
-                if (ratio > 0.45)
-                    return string.Format("Target area pixels changed ({0:P0}) since last screenshot; screen may have updated.", ratio);
-            }
-            return null;
+            return ClaudeDesktopHelpers.FastCheckStalePixels9x9(fs.FullBitmap, fs.OriginX, fs.OriginY, physX, physY);
         }
 
         // Fitts's Law + Quintic Smootherstep + Natural Arc + Micro-Overshoot + Velocity Lean + CollisionWatch!
@@ -1240,27 +1220,49 @@ namespace AntigravityComputerUse
 
         private static byte[] EncodeBitmap(Bitmap bmp, string format, int quality, out string mimeType)
         {
-            using (var ms = new MemoryStream())
+            if (string.Equals(format, "png", StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(format, "png", StringComparison.OrdinalIgnoreCase))
+                mimeType = "image/png";
+                using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); return ms.ToArray(); }
+            }
+
+            mimeType = "image/jpeg";
+            var codec = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+            int q = Math.Max(10, Math.Min(100, quality));
+            // Claude-parity adaptive JPEG stepping: keep base64 <= 1,398,100 chars (~1.04MB raw)
+            const int maxRawBytes = 1048575;
+            while (true)
+            {
+                using (var ms = new MemoryStream())
                 {
-                    mimeType = "image/png";
-                    bmp.Save(ms, ImageFormat.Png);
-                }
-                else
-                {
-                    mimeType = "image/jpeg";
-                    var codec = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
                     if (codec != null)
                     {
                         var ep = new EncoderParameters(1);
-                        ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)Math.Max(20, Math.Min(100, quality)));
+                        ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)q);
                         bmp.Save(ms, codec, ep);
                     }
                     else bmp.Save(ms, ImageFormat.Jpeg);
+                    byte[] arr = ms.ToArray();
+                    if (arr.Length <= maxRawBytes || q <= 10 || codec == null) return arr;
+                    q = Math.Max(10, q - 5);
                 }
-                return ms.ToArray();
             }
+        }
+
+        private static Bitmap ResizeToExact(Bitmap src, int dstW, int dstH)
+        {
+            dstW = Math.Max(1, dstW);
+            dstH = Math.Max(1, dstH);
+            if (dstW == src.Width && dstH == src.Height) return (Bitmap)src.Clone();
+            var dst = new Bitmap(dstW, dstH, PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(dst))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.DrawImage(src, 0, 0, dstW, dstH);
+            }
+            return dst;
         }
 
         private static Bitmap ResizeBitmap(Bitmap src, int maxWidth, int maxHeight, out double scaleX, out double scaleY)
@@ -1383,6 +1385,40 @@ namespace AntigravityComputerUse
             return CmdListDisplays();
         }
 
+        private static object CmdBatchFrameLock(Dictionary<string, object> p)
+        {
+            bool lockOn = GetBool(p, "lock", false);
+            _batchFrameLocked = lockOn;
+            if (!lockOn && _pendingScreenFrame != null)
+            {
+                if (_screenFrame != null && _screenFrame.FullBitmap != null) _screenFrame.FullBitmap.Dispose();
+                _screenFrame = _pendingScreenFrame;
+                _pendingScreenFrame = null;
+            }
+            return new Dictionary<string, object> { {"locked", _batchFrameLocked} };
+        }
+
+        private static object CmdSessionGuardState(Dictionary<string, object> p)
+        {
+            if (p != null && GetBool(p, "resetEsc", false))
+                DesktopOverlayManager.EmergencyStopped = false;
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            uint fgPid = 0;
+            if (fg != IntPtr.Zero) NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
+            bool elevated = fgPid != 0 && ClaudeDesktopHelpers.IsProcessElevated(fgPid);
+            return new Dictionary<string, object>
+            {
+                {"screenLocked", ClaudeDesktopHelpers.IsScreenLocked()},
+                {"emergencyStopped", DesktopOverlayManager.EmergencyStopped},
+                {"foregroundHwnd", fg.ToInt64()},
+                {"foregroundPid", fgPid},
+                {"foregroundElevated", elevated},
+                {"userActivelyTyping", InputGuardHooks.UserActivelyTyping},
+                {"msSincePhysicalKey", InputGuardHooks.MsSincePhysicalKey},
+                {"msSincePhysicalMouse", InputGuardHooks.MsSincePhysicalMouse}
+            };
+        }
+
         private static object CmdScreenshot(Dictionary<string, object> p)
         {
             if (p.ContainsKey("displayIndex") && p["displayIndex"] != null)
@@ -1394,10 +1430,15 @@ namespace AntigravityComputerUse
             if (GetBool(p, "showOverlay", true))
                 DesktopOverlayManager.Show(scr.Bounds, "Viewing screen", false);
 
-            int maxWidth = GetInt(p, "maxWidth", 1280);
-            int maxHeight = GetInt(p, "maxHeight", 800);
+            int maxWidth = GetInt(p, "maxWidth", 0);
+            int maxHeight = GetInt(p, "maxHeight", 0);
+            double scale = GetDouble(p, "scale", 1.0);
+            if (scale < 0.1 || scale > 1.0) scale = 1.0;
             string format = GetString(p, "format", "jpeg");
-            int quality = GetInt(p, "quality", 85);
+            int quality = GetInt(p, "quality", 75);
+
+            // Claude 0x7b0110 parity: DwmFlush + GdiFlush before BitBlt for freshest DWM frame!
+            try { ClaudeWin32.DwmFlush(); ClaudeWin32.GdiFlush(); } catch { }
 
             var fullBmp = new Bitmap(scr.Bounds.Width, scr.Bounds.Height, PixelFormat.Format24bppRgb);
             using (var g = Graphics.FromImage(fullBmp))
@@ -1408,28 +1449,48 @@ namespace AntigravityComputerUse
                 finally { NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc); g.ReleaseHdc(hdcDest); }
             }
 
-            double scaleX, scaleY;
-            using (var scaled = ResizeBitmap(fullBmp, maxWidth, maxHeight, out scaleX, out scaleY))
+            // Claude token-budget binary-search reference frame (scale=1) + optional scale [0.1..1] downsampling
+            var frameSize = ClaudeDesktopHelpers.ComputeTokenBudgetSize(fullBmp.Width, fullBmp.Height, maxWidth, maxHeight, 1.0);
+            var outSize = scale < 1.0
+                ? new Size(Math.Max(1, (int)Math.Round(frameSize.Width * scale)), Math.Max(1, (int)Math.Round(frameSize.Height * scale)))
+                : frameSize;
+            double scaleX = (double)fullBmp.Width / frameSize.Width;
+            double scaleY = (double)fullBmp.Height / frameSize.Height;
+
+            using (var scaled = ResizeToExact(fullBmp, outSize.Width, outSize.Height))
             {
-                if (_screenFrame != null && _screenFrame.FullBitmap != null) _screenFrame.FullBitmap.Dispose();
-                _screenFrame = new FrameState
+                var nextFrame = new FrameState
                 {
                     FullBitmap = fullBmp, OriginX = scr.Bounds.X, OriginY = scr.Bounds.Y,
                     PhysicalWidth = scr.Bounds.Width, PhysicalHeight = scr.Bounds.Height,
+                    FrameWidth = frameSize.Width, FrameHeight = frameSize.Height,
                     ImageWidth = scaled.Width, ImageHeight = scaled.Height,
                     ScaleX = scaleX, ScaleY = scaleY, Hwnd = IntPtr.Zero
                 };
+
+                if (_batchFrameLocked && _screenFrame != null && _screenFrame.PhysicalWidth > 0)
+                {
+                    if (_pendingScreenFrame != null && _pendingScreenFrame.FullBitmap != null) _pendingScreenFrame.FullBitmap.Dispose();
+                    _pendingScreenFrame = nextFrame;
+                }
+                else
+                {
+                    if (_screenFrame != null && _screenFrame.FullBitmap != null) _screenFrame.FullBitmap.Dispose();
+                    _screenFrame = nextFrame;
+                }
 
                 string mime;
                 byte[] bytes = EncodeBitmap(scaled, format, quality, out mime);
                 NativeMethods.POINT cur;
                 NativeMethods.GetCursorPos(out cur);
-                var curFrame = PhysicalToFrame(cur.X, cur.Y, _screenFrame);
+                var curFrame = PhysicalToFrame(cur.X, cur.Y, nextFrame);
 
                 return new Dictionary<string, object>
                 {
                     {"imageBase64", Convert.ToBase64String(bytes)}, {"mimeType", mime},
                     {"imageWidth", scaled.Width}, {"imageHeight", scaled.Height},
+                    {"frameWidth", frameSize.Width}, {"frameHeight", frameSize.Height},
+                    {"scale", scale},
                     {"physicalWidth", scr.Bounds.Width}, {"physicalHeight", scr.Bounds.Height},
                     {"originX", scr.Bounds.X}, {"originY", scr.Bounds.Y},
                     {"scaleX", scaleX}, {"scaleY", scaleY},
@@ -1440,7 +1501,9 @@ namespace AntigravityComputerUse
 
         private static object CmdZoom(Dictionary<string, object> p, bool appScoped)
         {
-            FrameState fs = appScoped ? _appFrame : _screenFrame;
+            FrameState fs = appScoped
+                ? _appFrame
+                : (_screenFrame != null && _screenFrame.FullBitmap != null ? _screenFrame : _pendingScreenFrame);
             if (fs == null || fs.FullBitmap == null)
                 throw new InvalidOperationException("No cached screenshot available. Take a screenshot first.");
             double[] region = GetDoubleArray(p, "region");
@@ -1452,22 +1515,46 @@ namespace AntigravityComputerUse
             int y1 = Math.Max(y0 + 1, Math.Min(fs.PhysicalHeight, (int)Math.Ceiling(region[3] * fs.ScaleY)));
 
             int cw = x1 - x0, ch = y1 - y0;
-            int maxWidth = GetInt(p, "maxWidth", 1280);
+            int maxWidth = GetInt(p, "maxWidth", 0);
+            double scale = GetDouble(p, "scale", 1.0);
+            if (scale < 0.1 || scale > 1.0) scale = 1.0;
             string format = GetString(p, "format", "png");
-            int quality = GetInt(p, "quality", 92);
+            int quality = GetInt(p, "quality", 85);
 
-            using (var crop = fs.FullBitmap.Clone(new Rectangle(x0, y0, cw, ch), fs.FullBitmap.PixelFormat))
+            // Live crop capture for full-screen zoom (matches Claude captureZoomWin32), with cached bitmap fallback
+            Bitmap crop = null;
+            if (!appScoped && GetBool(p, "live", true))
             {
-                double sx, sy;
-                using (var outBmp = ResizeBitmap(crop, maxWidth, maxWidth, out sx, out sy))
+                try
+                {
+                    crop = new Bitmap(cw, ch, PixelFormat.Format24bppRgb);
+                    using (var g = Graphics.FromImage(crop))
+                    {
+                        IntPtr hdcDest = g.GetHdc();
+                        IntPtr hdcSrc = NativeMethods.GetDC(IntPtr.Zero);
+                        try { NativeMethods.BitBlt(hdcDest, 0, 0, cw, ch, hdcSrc, fs.OriginX + x0, fs.OriginY + y0, NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT); }
+                        finally { NativeMethods.ReleaseDC(IntPtr.Zero, hdcSrc); g.ReleaseHdc(hdcDest); }
+                    }
+                }
+                catch { if (crop != null) { crop.Dispose(); crop = null; } }
+            }
+            if (crop == null)
+                crop = fs.FullBitmap.Clone(new Rectangle(x0, y0, cw, ch), fs.FullBitmap.PixelFormat);
+
+            using (crop)
+            {
+                var outSize = ClaudeDesktopHelpers.ComputeTokenBudgetSize(cw, ch, maxWidth, maxWidth, scale);
+                using (var outBmp = ResizeToExact(crop, outSize.Width, outSize.Height))
                 {
                     string mime;
                     byte[] bytes = EncodeBitmap(outBmp, format, quality, out mime);
+                    int fw = fs.FrameWidth > 0 ? fs.FrameWidth : fs.ImageWidth;
+                    int fh = fs.FrameHeight > 0 ? fs.FrameHeight : fs.ImageHeight;
                     return new Dictionary<string, object>
                     {
                         {"imageBase64", Convert.ToBase64String(bytes)}, {"mimeType", mime},
                         {"cropWidth", outBmp.Width}, {"cropHeight", outBmp.Height}, {"region", region},
-                        {"coordinateFrame", new Dictionary<string, object> { {"width", fs.ImageWidth}, {"height", fs.ImageHeight} }}
+                        {"coordinateFrame", new Dictionary<string, object> { {"width", fw}, {"height", fh} }}
                     };
                 }
             }
@@ -1740,13 +1827,73 @@ namespace AntigravityComputerUse
             return new Dictionary<string, object> { {"held", token}, {"durationMs", durationMs} };
         }
 
+        // Claude Smart Early-Exit Wait (exact CwKgdJE2 Ve algorithm: 64x40 luma polling + cursor mask + early settle exit!)
         private static object CmdWait(Dictionary<string, object> p)
         {
             double seconds = GetDouble(p, "duration", 1.0);
-            int ms = Math.Max(0, Math.Min(30000, (int)Math.Round(seconds * 1000)));
+            int askedMs = Math.Max(0, Math.Min(30000, (int)Math.Round(seconds * 1000)));
+            bool smart = GetBool(p, "smart", askedMs >= 900);
             var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < ms) { CheckStop(); Thread.Sleep((int)Math.Min(50, ms - sw.ElapsedMilliseconds)); }
-            return new Dictionary<string, object> { {"waitedMs", ms} };
+
+            if (!smart || askedMs < 900)
+            {
+                while (sw.ElapsedMilliseconds < askedMs) { CheckStop(); Thread.Sleep((int)Math.Min(50, askedMs - sw.ElapsedMilliseconds)); }
+                return new Dictionary<string, object> { {"waitedMs", (int)sw.ElapsedMilliseconds}, {"earlyExit", false} };
+            }
+
+            var bounds = GetActiveScreen().Bounds;
+            byte[] baseline = ClaudeDesktopHelpers.CaptureLuma64x40(bounds);
+            int intervalMs = Math.Max(300, Math.Min(2000, askedMs / 10));
+            int neededStable = askedMs >= 5000 ? 3 : 2;
+            int stableCount = 0;
+            byte[] prevSample = null;
+
+            // Mask out cursor footprint on 64x40 grid (14x22 + 4px pad, matching Claude Xe)
+            Func<HashSet<int>> getCursorMask = () =>
+            {
+                NativeMethods.POINT cur;
+                NativeMethods.GetCursorPos(out cur);
+                int lx = cur.X - bounds.X, ly = cur.Y - bounds.Y;
+                int x0 = Math.Max(0, Math.Min(63, (int)Math.Floor((lx - 4.0) / Math.Max(1, bounds.Width) * 64)));
+                int x1 = Math.Max(0, Math.Min(63, (int)Math.Floor((lx + 18.0) / Math.Max(1, bounds.Width) * 64)));
+                int y0 = Math.Max(0, Math.Min(39, (int)Math.Floor((ly - 4.0) / Math.Max(1, bounds.Height) * 40)));
+                int y1 = Math.Max(0, Math.Min(39, (int)Math.Floor((ly + 26.0) / Math.Max(1, bounds.Height) * 40)));
+                var mask = new HashSet<int>();
+                for (int yy = y0; yy <= y1; yy++)
+                    for (int xx = x0; xx <= x1; xx++) mask.Add(yy * 64 + xx);
+                return mask;
+            };
+
+            while (sw.ElapsedMilliseconds < askedMs)
+            {
+                long nextAt = Math.Min(askedMs, sw.ElapsedMilliseconds + intervalMs);
+                while (sw.ElapsedMilliseconds < nextAt) { CheckStop(); Thread.Sleep((int)Math.Min(50, nextAt - sw.ElapsedMilliseconds)); }
+                if (sw.ElapsedMilliseconds >= askedMs) break;
+
+                byte[] sample = ClaudeDesktopHelpers.CaptureLuma64x40(bounds);
+                var mask = getCursorMask();
+                if (prevSample != null && ClaudeDesktopHelpers.ComputeLumaDiffRatio(prevSample, sample, mask) <= 0.0008)
+                {
+                    stableCount++;
+                }
+                else
+                {
+                    stableCount = 1;
+                }
+                prevSample = sample;
+
+                if (stableCount >= neededStable && ClaudeDesktopHelpers.ComputeLumaDiffRatio(baseline, sample, mask) >= 0.015)
+                {
+                    return new Dictionary<string, object>
+                    {
+                        {"waitedMs", (int)sw.ElapsedMilliseconds},
+                        {"askedMs", askedMs},
+                        {"earlyExit", true},
+                        {"reason", "screen_settled"}
+                    };
+                }
+            }
+            return new Dictionary<string, object> { {"waitedMs", (int)sw.ElapsedMilliseconds}, {"askedMs", askedMs}, {"earlyExit", false} };
         }
 
         private static T RunOnSta<T>(Func<T> fn)
@@ -1773,14 +1920,14 @@ namespace AntigravityComputerUse
 
         private static object CmdListApps()
         {
-            var apps = new List<Dictionary<string, object>>();
+            var running = new List<Dictionary<string, object>>();
             foreach (var pr in Process.GetProcesses())
             {
                 try
                 {
                     if (pr.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(pr.MainWindowTitle))
                     {
-                        apps.Add(new Dictionary<string, object>
+                        running.Add(new Dictionary<string, object>
                         {
                             {"pid", pr.Id}, {"name", pr.ProcessName}, {"title", pr.MainWindowTitle}, {"hwnd", pr.MainWindowHandle.ToInt64()}
                         });
@@ -1789,16 +1936,51 @@ namespace AntigravityComputerUse
                 catch { }
                 finally { pr.Dispose(); }
             }
-            return new Dictionary<string, object> { {"apps", apps} };
+            var installed = ClaudeDesktopHelpers.EnumerateInstalledApps();
+            return new Dictionary<string, object> { {"apps", running}, {"installed", installed} };
         }
 
         private static object CmdOpenApplication(Dictionary<string, object> p)
         {
-            string target = GetString(p, "app", GetString(p, "name", ""));
+            string target = GetString(p, "app", GetString(p, "name", "")).Trim();
             string args = GetString(p, "args", "");
+            bool quiet = GetBool(p, "quiet", true);
             if (string.IsNullOrWhiteSpace(target)) throw new ArgumentException("app/name required");
-            var pr = Process.Start(new ProcessStartInfo { FileName = target, Arguments = args, UseShellExecute = true });
-            return new Dictionary<string, object> { {"launched", target}, {"pid", pr != null ? pr.Id : 0} };
+
+            // Resolve display name -> installed AUMID (shell:AppsFolder\<AUMID>) or exe path (matches Claude 4Mavblti.js)
+            string launchFile = target;
+            if (!target.Contains("\\") && !target.Contains("/") && !target.Contains(":"))
+            {
+                var installed = ClaudeDesktopHelpers.EnumerateInstalledApps();
+                var hit = installed.FirstOrDefault(x => string.Equals((string)x["displayName"], target, StringComparison.OrdinalIgnoreCase))
+                       ?? installed.FirstOrDefault(x => ((string)x["displayName"]).IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (hit != null)
+                {
+                    string aumid = (string)hit["aumid"];
+                    string path = (string)hit["path"];
+                    if (!string.IsNullOrEmpty(aumid)) launchFile = @"shell:AppsFolder\" + aumid;
+                    else if (!string.IsNullOrEmpty(path)) launchFile = path;
+                }
+            }
+
+            // Claude launch.rs parity: LockSetForegroundWindow(LSFW_LOCK) prevents quiet launch from stealing user's foreground!
+            IntPtr prevFg = NativeMethods.GetForegroundWindow();
+            if (quiet) ClaudeWin32.LockSetForegroundWindow(ClaudeWin32.LSFW_LOCK);
+            try
+            {
+                var pr = Process.Start(new ProcessStartInfo { FileName = launchFile, Arguments = args, UseShellExecute = true });
+                if (quiet && prevFg != IntPtr.Zero)
+                {
+                    Thread.Sleep(250);
+                    if (NativeMethods.GetForegroundWindow() != prevFg)
+                        NativeMethods.SetForegroundWindow(prevFg);
+                }
+                return new Dictionary<string, object> { {"launched", launchFile}, {"quiet", quiet}, {"pid", pr != null ? pr.Id : 0} };
+            }
+            finally
+            {
+                if (quiet) ClaudeWin32.LockSetForegroundWindow(ClaudeWin32.LSFW_UNLOCK);
+            }
         }
 
         // ----------------- App-Scoped Mode (Background-First + UIA + Smart Fallback) -----------------
@@ -1911,9 +2093,50 @@ namespace AntigravityComputerUse
             return new Dictionary<string, object> { {"windows", list} };
         }
 
+        private static object CmdAppRelease()
+        {
+            if (_appFrame != null && _appFrame.FullBitmap != null) _appFrame.FullBitmap.Dispose();
+            _appFrame = null;
+            _axCache.Clear();
+            _axCacheHwnd = IntPtr.Zero;
+            ChromiumOcclusionWake.Release();
+            DesktopOverlayManager.Hide();
+            return new Dictionary<string, object> { {"released", true} };
+        }
+
+        private static object CmdAppBringToCurrentSpace(Dictionary<string, object> p)
+        {
+            IntPtr hwnd = GetHwnd(p);
+            bool restored = ClaudeDesktopHelpers.SilentRestoreBehindForeground(hwnd);
+            if (!restored && !NativeMethods.IsWindowVisible(hwnd))
+            {
+                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWNOACTIVATE);
+                restored = true;
+            }
+            return new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"restored", restored}, {"background", true} };
+        }
+
+        // Claude app_focus parity: give background keyboard focus to a UIA element WITHOUT bringing the window to front
+        // (pass bringToFront: true or omit element_index/element_name to bring the window forward)
         private static object CmdAppFocus(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
+            bool bringToFront = GetBool(p, "bringToFront", false);
+            var cached = ResolveCachedElement(hwnd, p);
+            if (cached != null && !bringToFront)
+            {
+                IntPtr prevFg = NativeMethods.GetForegroundWindow();
+                try
+                {
+                    cached.Element.SetFocus();
+                    var diag = ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd);
+                    var res = new Dictionary<string, object> { {"focused", true}, {"background", true}, {"hwnd", hwnd.ToInt64()}, {"element_index", cached.Index}, {"name", cached.Name} };
+                    foreach (var kv in diag) res[kv.Key] = kv.Value;
+                    AttachPostInclude(res, hwnd, p);
+                    return res;
+                }
+                catch { /* fall through to WM_SETFOCUS / foreground focus */ }
+            }
             FocusHwnd(hwnd);
             DesktopOverlayManager.Show(GetOverlayBounds(true, hwnd), "Focused window", false);
             return new Dictionary<string, object> { {"focused", true}, {"hwnd", hwnd.ToInt64()} };
@@ -1923,7 +2146,31 @@ namespace AntigravityComputerUse
         {
             IntPtr hwnd = GetHwnd(p);
             string include = GetString(p, "include", "both").ToLowerInvariant();
-            if (NativeMethods.IsIconic(hwnd)) { NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE); Thread.Sleep(120); }
+            double scale = GetDouble(p, "scale", 1.0);
+            if (scale < 0.1 || scale > 1.0) scale = 1.0;
+
+            uint pid;
+            NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+            string cls = GetWindowClassName(hwnd);
+            string framework = ClaudeDesktopHelpers.DetectFramework(cls);
+            bool isElevated = ClaudeDesktopHelpers.IsProcessElevated(pid);
+            bool isHung = ClaudeWin32.IsHungAppWindow(hwnd);
+
+            // Claude wake.rs parity: hold hidden TaskListThumbnailWnd to wake covered Chromium/Electron renderers!
+            if (framework == "chromium")
+            {
+                ChromiumOcclusionWake.Hold();
+                Thread.Sleep(35);
+            }
+
+            // Claude 0x2dee10 parity: restore minimized window silently behind foreground via DWMWA_CLOAK!
+            bool restoredFromMinimized = false;
+            if (NativeMethods.IsIconic(hwnd))
+            {
+                restoredFromMinimized = ClaudeDesktopHelpers.SilentRestoreBehindForeground(hwnd);
+                Thread.Sleep(80);
+            }
+
             var rect = GetWindowBounds(hwnd);
             if (rect.Width <= 0 || rect.Height <= 0) throw new InvalidOperationException("Window has invalid bounds");
 
@@ -1934,27 +2181,78 @@ namespace AntigravityComputerUse
             var res = new Dictionary<string, object>
             {
                 {"hwnd", hwnd.ToInt64()},
+                {"framework", framework},
+                {"isElevated", isElevated},
+                {"isHung", isHung},
+                {"restoredFromMinimized", restoredFromMinimized},
                 {"windowBounds", new Dictionary<string, object> { {"x", rect.Left}, {"y", rect.Top}, {"width", rect.Width}, {"height", rect.Height} }}
             };
 
             if (include == "image" || include == "both")
             {
-                int maxWidth = GetInt(p, "maxWidth", 1280);
-                int maxHeight = GetInt(p, "maxHeight", 900);
+                int maxWidth = GetInt(p, "maxWidth", 0);
+                int maxHeight = GetInt(p, "maxHeight", 0);
                 string format = GetString(p, "format", "jpeg");
-                int quality = GetInt(p, "quality", 85);
+                int quality = GetInt(p, "quality", 75);
 
+                // Claude 0x73f750 parity: temporarily match target window's DPI awareness context during PrintWindow!
+                IntPtr winDpi = ClaudeWin32.GetWindowDpiAwarenessContext(hwnd);
+                IntPtr prevDpi = winDpi != IntPtr.Zero ? ClaudeWin32.SetThreadDpiAwarenessContext(winDpi) : IntPtr.Zero;
                 var fullBmp = new Bitmap(rect.Width, rect.Height, PixelFormat.Format24bppRgb);
                 bool captured = false;
-                using (var g = Graphics.FromImage(fullBmp))
+                try
                 {
-                    IntPtr hdc = g.GetHdc();
-                    try { captured = NativeMethods.PrintWindow(hwnd, hdc, NativeMethods.PW_RENDERFULLCONTENT); }
-                    finally { g.ReleaseHdc(hdc); }
+                    using (var g = Graphics.FromImage(fullBmp))
+                    {
+                        IntPtr hdc = g.GetHdc();
+                        try { captured = NativeMethods.PrintWindow(hwnd, hdc, NativeMethods.PW_RENDERFULLCONTENT); }
+                        finally { g.ReleaseHdc(hdc); }
+                    }
+                    // Composite any owned visible popups/dropdowns belonging to the same PID (canvas_grown_for_popups)
+                    if (captured)
+                    {
+                        NativeMethods.EnumWindows((popHwnd, lp) =>
+                        {
+                            if (popHwnd == hwnd || !NativeMethods.IsWindowVisible(popHwnd)) return true;
+                            uint popPid;
+                            NativeMethods.GetWindowThreadProcessId(popHwnd, out popPid);
+                            if (popPid != pid) return true;
+                            IntPtr owner = ClaudeWin32.GetWindow(popHwnd, ClaudeWin32.GW_OWNER);
+                            if (owner != hwnd) return true;
+                            var pr = GetWindowBounds(popHwnd);
+                            if (pr.Width < 10 || pr.Height < 10) return true;
+                            int dx = pr.Left - rect.Left, dy = pr.Top - rect.Top;
+                            if (dx >= -rect.Width && dy >= -rect.Height && dx < rect.Width && dy < rect.Height)
+                            {
+                                using (var popBmp = new Bitmap(pr.Width, pr.Height, PixelFormat.Format24bppRgb))
+                                {
+                                    bool okPop = false;
+                                    using (var pg = Graphics.FromImage(popBmp))
+                                    {
+                                        IntPtr phdc = pg.GetHdc();
+                                        try { okPop = NativeMethods.PrintWindow(popHwnd, phdc, NativeMethods.PW_RENDERFULLCONTENT); }
+                                        finally { pg.ReleaseHdc(phdc); }
+                                    }
+                                    if (okPop)
+                                    {
+                                        using (var fg2 = Graphics.FromImage(fullBmp))
+                                            fg2.DrawImage(popBmp, dx, dy);
+                                    }
+                                }
+                            }
+                            return true;
+                        }, IntPtr.Zero);
+                    }
                 }
+                finally
+                {
+                    if (prevDpi != IntPtr.Zero) ClaudeWin32.SetThreadDpiAwarenessContext(prevDpi);
+                }
+
                 if (!captured)
                 {
                     FocusHwnd(hwnd);
+                    try { ClaudeWin32.DwmFlush(); ClaudeWin32.GdiFlush(); } catch { }
                     using (var g = Graphics.FromImage(fullBmp))
                     {
                         IntPtr hdcDest = g.GetHdc();
@@ -1964,14 +2262,21 @@ namespace AntigravityComputerUse
                     }
                 }
 
-                double scaleX, scaleY;
-                using (var scaled = ResizeBitmap(fullBmp, maxWidth, maxHeight, out scaleX, out scaleY))
+                var frameSize = ClaudeDesktopHelpers.ComputeTokenBudgetSize(fullBmp.Width, fullBmp.Height, maxWidth, maxHeight, 1.0);
+                var outSize = scale < 1.0
+                    ? new Size(Math.Max(1, (int)Math.Round(frameSize.Width * scale)), Math.Max(1, (int)Math.Round(frameSize.Height * scale)))
+                    : frameSize;
+                double scaleX = (double)fullBmp.Width / frameSize.Width;
+                double scaleY = (double)fullBmp.Height / frameSize.Height;
+
+                using (var scaled = ResizeToExact(fullBmp, outSize.Width, outSize.Height))
                 {
                     if (_appFrame != null && _appFrame.FullBitmap != null) _appFrame.FullBitmap.Dispose();
                     _appFrame = new FrameState
                     {
                         FullBitmap = fullBmp, OriginX = rect.Left, OriginY = rect.Top,
                         PhysicalWidth = rect.Width, PhysicalHeight = rect.Height,
+                        FrameWidth = frameSize.Width, FrameHeight = frameSize.Height,
                         ImageWidth = scaled.Width, ImageHeight = scaled.Height,
                         ScaleX = scaleX, ScaleY = scaleY, Hwnd = hwnd
                     };
@@ -1981,6 +2286,9 @@ namespace AntigravityComputerUse
                     res["mimeType"] = mime;
                     res["imageWidth"] = scaled.Width;
                     res["imageHeight"] = scaled.Height;
+                    res["frameWidth"] = frameSize.Width;
+                    res["frameHeight"] = frameSize.Height;
+                    res["scale"] = scale;
                     res["scaleX"] = scaleX;
                     res["scaleY"] = scaleY;
                 }
@@ -1988,7 +2296,7 @@ namespace AntigravityComputerUse
 
             if (include == "tree" || include == "both")
             {
-                var ax = (Dictionary<string, object>)CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"maxResults", GetInt(p, "maxResults", 80)} });
+                var ax = (Dictionary<string, object>)CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"maxResults", GetInt(p, "maxResults", 80)}, {"refresh", true} });
                 res["elements"] = ax["elements"];
                 res["elementCount"] = ax["count"];
             }
@@ -1998,11 +2306,40 @@ namespace AntigravityComputerUse
         private static object CmdAppAxFind(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
-            string query = GetString(p, "query", "").ToLowerInvariant();
+            string query = GetString(p, "query", GetString(p, "title_contains", "")).ToLowerInvariant();
             string roleFilter = GetString(p, "role", "").ToLowerInvariant();
             int maxResults = Math.Max(1, Math.Min(200, GetInt(p, "maxResults", 80)));
             int maxDepth = Math.Max(1, Math.Min(20, GetInt(p, "maxDepth", 10)));
             bool interactiveOnly = GetBool(p, "interactiveOnly", true);
+            bool refresh = GetBool(p, "refresh", false);
+
+            // Claude app_ax_find fast path: filter cached UIA elements from latest app_screenshot without re-walking COM!
+            if (!refresh && _axCacheHwnd == hwnd && _axCache.Count > 0 && (!string.IsNullOrEmpty(query) || !string.IsNullOrEmpty(roleFilter)))
+            {
+                var filtered = new List<Dictionary<string, object>>();
+                foreach (var c in _axCache.Values)
+                {
+                    bool passRole = string.IsNullOrEmpty(roleFilter) || c.Role.ToLowerInvariant().Contains(roleFilter.Replace("ax", ""));
+                    bool passQuery = string.IsNullOrEmpty(query) ||
+                        (c.Name ?? "").ToLowerInvariant().Contains(query) ||
+                        (c.AutomationId ?? "").ToLowerInvariant().Contains(query) ||
+                        c.Role.ToLowerInvariant().Contains(query);
+                    if (passRole && passQuery)
+                    {
+                        filtered.Add(new Dictionary<string, object>
+                        {
+                            {"element_index", c.Index}, {"role", c.Role}, {"name", c.Name},
+                            {"box", new[] { c.FrameX, c.FrameY, c.FrameW, c.FrameH }}
+                        });
+                        if (filtered.Count >= maxResults) break;
+                    }
+                }
+                if (filtered.Count > 0)
+                    return new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"cached", true}, {"count", filtered.Count}, {"elements", filtered} };
+            }
+
+            // Prime lazy Chromium/Electron/CEF accessibility tree via WM_GETOBJECT / AccessibleObjectFromWindow!
+            ClaudeDesktopHelpers.PrimeAccessibility(hwnd);
 
             var rect = GetWindowBounds(hwnd);
             double scaleX = (_appFrame != null && _appFrame.Hwnd == hwnd) ? _appFrame.ScaleX : 1.0;
@@ -2051,7 +2388,7 @@ namespace AntigravityComputerUse
 
                             bool validBox = !br.IsEmpty && !double.IsInfinity(br.Width) && br.Width >= 2 && br.Height >= 2;
                             bool passInteractive = !interactiveOnly || interactiveTypes.Contains(role) || !string.IsNullOrEmpty(name);
-                            bool passRole = string.IsNullOrEmpty(roleFilter) || role.ToLowerInvariant().Contains(roleFilter);
+                            bool passRole = string.IsNullOrEmpty(roleFilter) || role.ToLowerInvariant().Contains(roleFilter.Replace("ax", ""));
                             bool passQuery = string.IsNullOrEmpty(query) ||
                                 name.ToLowerInvariant().Contains(query) ||
                                 autoId.ToLowerInvariant().Contains(query) ||
@@ -2086,10 +2423,7 @@ namespace AntigravityComputerUse
                                 object valPat;
                                 if ((role == "Edit" || role == "ComboBox") && el.TryGetCurrentPattern(ValuePattern.Pattern, out valPat))
                                 {
-                                    if (curProps.IsPassword)
-                                    {
-                                        item["value"] = "[redacted]";
-                                    }
+                                    if (curProps.IsPassword) item["value"] = "[redacted]";
                                     else
                                     {
                                         string v = ((ValuePattern)valPat).Current.Value ?? "";
@@ -2126,6 +2460,7 @@ namespace AntigravityComputerUse
                 {
                     Hwnd = hwnd, OriginX = rect.Left, OriginY = rect.Top,
                     PhysicalWidth = rect.Width, PhysicalHeight = rect.Height,
+                    FrameWidth = rect.Width, FrameHeight = rect.Height,
                     ImageWidth = rect.Width, ImageHeight = rect.Height, ScaleX = 1.0, ScaleY = 1.0
                 };
             }
@@ -2139,24 +2474,61 @@ namespace AntigravityComputerUse
             var cached = ResolveCachedElement(hwnd, p);
             if (cached == null) throw new ArgumentException("element_index or element_name required");
 
+            int maxChars = Math.Max(100, Math.Min(16000, GetInt(p, "maxChars", 4000)));
             var el = cached.Element;
+            var cur = el.Current;
             var info = new Dictionary<string, object>
             {
-                {"element_index", cached.Index}, {"role", cached.Role}, {"name", el.Current.Name ?? ""},
-                {"automationId", el.Current.AutomationId ?? ""}, {"className", el.Current.ClassName ?? ""},
-                {"enabled", el.Current.IsEnabled}, {"focused", el.Current.HasKeyboardFocus},
+                {"element_index", cached.Index}, {"role", cached.Role}, {"name", cur.Name ?? ""},
+                {"automationId", cur.AutomationId ?? ""}, {"className", cur.ClassName ?? ""},
+                {"enabled", cur.IsEnabled}, {"focused", cur.HasKeyboardFocus},
                 {"box", new[] { cached.FrameX, cached.FrameY, cached.FrameW, cached.FrameH }}
             };
+            if (cur.IsPassword)
+            {
+                info["value"] = "[redacted]";
+                info["outcome"] = "password";
+                return info;
+            }
+
             object pat;
+            if (el.TryGetCurrentPattern(TextPattern.Pattern, out pat))
+            {
+                try
+                {
+                    var tp = (TextPattern)pat;
+                    var vis = tp.GetVisibleRanges();
+                    string txt = (vis != null && vis.Length > 0) ? vis[0].GetText(maxChars + 1) : tp.DocumentRange.GetText(maxChars + 1);
+                    if (txt != null)
+                    {
+                        bool trunc = txt.Length > maxChars;
+                        info["text"] = trunc ? txt.Substring(0, maxChars) : txt;
+                        if (trunc) info["truncated"] = true;
+                    }
+                }
+                catch { }
+            }
             if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat))
             {
-                info["value"] = el.Current.IsPassword ? "[redacted]" : ((ValuePattern)pat).Current.Value;
+                string val = ((ValuePattern)pat).Current.Value ?? "";
+                bool trunc = val.Length > maxChars;
+                info["value"] = trunc ? val.Substring(0, maxChars) : val;
+                if (trunc) info["truncated"] = true;
                 info["isReadOnly"] = ((ValuePattern)pat).Current.IsReadOnly;
+            }
+            if (el.TryGetCurrentPattern(RangeValuePattern.Pattern, out pat))
+            {
+                var rv = (RangeValuePattern)pat;
+                info["rangeValue"] = rv.Current.Value;
+                info["rangeMin"] = rv.Current.Minimum;
+                info["rangeMax"] = rv.Current.Maximum;
             }
             if (el.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
                 info["toggleState"] = ((TogglePattern)pat).Current.ToggleState.ToString();
             if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat))
                 info["isSelected"] = ((SelectionItemPattern)pat).Current.IsSelected;
+            if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat))
+                info["expandCollapseState"] = ((ExpandCollapsePattern)pat).Current.ExpandCollapseState.ToString();
             return info;
         }
 
@@ -2187,13 +2559,15 @@ namespace AntigravityComputerUse
             string button = GetString(p, "button", "left");
             int count = GetInt(p, "count", 1);
             bool background = GetBool(p, "background", true);
+            if (background) InputGuardHooks.WaitForTypingPause();
+            IntPtr prevFg = NativeMethods.GetForegroundWindow();
             var cached = ResolveCachedElement(hwnd, p);
 
             Dictionary<string, object> res;
             if (cached != null)
             {
-                // Background-first UIA pattern click (zero focus steal, with clean COM-error fallback!)
-                if (background && button == "left" && count == 1)
+                // Rung 1: Background-first UIA Pattern dispatch (with 3-failure 5s skip cache + Tripwire rollback!)
+                if (background && button == "left" && count == 1 && !ClaudeDesktopHelpers.ShouldSkipRung1(hwnd, "click"))
                 {
                     try
                     {
@@ -2202,7 +2576,9 @@ namespace AntigravityComputerUse
                         {
                             DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Invoke: " + cached.Name, true);
                             ((InvokePattern)pat).Invoke();
+                            ClaudeDesktopHelpers.ClearRung1Failure(hwnd, "click");
                             res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.InvokePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                            foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
                             AttachPostInclude(res, hwnd, p);
                             return res;
                         }
@@ -2210,7 +2586,9 @@ namespace AntigravityComputerUse
                         {
                             DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Toggle: " + cached.Name, true);
                             ((TogglePattern)pat).Toggle();
+                            ClaudeDesktopHelpers.ClearRung1Failure(hwnd, "click");
                             res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.TogglePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                            foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
                             AttachPostInclude(res, hwnd, p);
                             return res;
                         }
@@ -2218,20 +2596,54 @@ namespace AntigravityComputerUse
                         {
                             DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Select: " + cached.Name, true);
                             ((SelectionItemPattern)pat).Select();
+                            ClaudeDesktopHelpers.ClearRung1Failure(hwnd, "click");
                             res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.SelectionItemPattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                            foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
                             AttachPostInclude(res, hwnd, p);
                             return res;
                         }
+                        if (cached.Element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat))
+                        {
+                            var ec = (ExpandCollapsePattern)pat;
+                            DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Expand: " + cached.Name, true);
+                            if (ec.Current.ExpandCollapseState == ExpandCollapseState.Expanded) ec.Collapse();
+                            else ec.Expand();
+                            ClaudeDesktopHelpers.ClearRung1Failure(hwnd, "click");
+                            res = new Dictionary<string, object> { {"clicked", true}, {"method", "UIA.ExpandCollapsePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                            foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
+                            AttachPostInclude(res, hwnd, p);
+                            return res;
+                        }
+                        ClaudeDesktopHelpers.RecordRung1Failure(hwnd, "click");
                     }
-                    catch { /* Cleanly fall through to foreground click when UIA pattern throws COM error */ }
+                    catch { ClaudeDesktopHelpers.RecordRung1Failure(hwnd, "click"); }
+                }
+
+                // Rung 2: Quiet Win32 BM_CLICK / PostMessage for background element clicks
+                if (background && count == 1)
+                {
+                    int cx = cached.ScreenX + cached.ScreenW / 2;
+                    int cy = cached.ScreenY + cached.ScreenH / 2;
+                    IntPtr target = FindDeepestChildAt(hwnd, cx, cy);
+                    string targetCls = GetWindowClassName(target);
+                    if (button == "left" && string.Equals(targetCls, "Button", StringComparison.OrdinalIgnoreCase))
+                    {
+                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cx, cy, 0f, "BM_CLICK: " + cached.Name, true);
+                        IntPtr bmRes;
+                        ClaudeWin32.SendMessageTimeoutW(target, ClaudeWin32.BM_CLICK, IntPtr.Zero, IntPtr.Zero, ClaudeWin32.SMTO_ABORTIFHUNG, 500, out bmRes);
+                        res = new Dictionary<string, object> { {"clicked", true}, {"method", "BM_CLICK"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
+                        AttachPostInclude(res, hwnd, p);
+                        return res;
+                    }
                 }
 
                 FocusHwnd(hwnd);
-                int cx = cached.ScreenX + cached.ScreenW / 2;
-                int cy = cached.ScreenY + cached.ScreenH / 2;
+                int fcx = cached.ScreenX + cached.ScreenW / 2;
+                int fcy = cached.ScreenY + cached.ScreenH / 2;
                 res = (Dictionary<string, object>)CmdClick(new Dictionary<string, object>
                 {
-                    {"coordinate", new object[] { cx, cy }}, {"raw", true}, {"moveMs", GetInt(p, "moveMs", -1)},
+                    {"coordinate", new object[] { fcx, fcy }}, {"raw", true}, {"moveMs", GetInt(p, "moveMs", -1)},
                     {"label", string.IsNullOrEmpty(cached.Name) ? ("Click " + cached.Role) : ("Click: " + cached.Name)},
                     {"modifiers", p.ContainsKey("modifiers") ? p["modifiers"] : null}
                 }, button, count, false);
@@ -2241,29 +2653,29 @@ namespace AntigravityComputerUse
                 return res;
             }
 
-            // Coordinate click: try background Win32 PostMessage for non-Chromium native windows when background=true
+            // Rung 2 coordinate click: Quiet Win32 PostMessage (including Chromium RenderWidgetHost quiet route!)
             double[] coord = GetDoubleArray(p, "coordinate");
-            string cls = GetWindowClassName(hwnd);
-            if (background && coord != null && coord.Length == 2 && count == 1 && !cls.StartsWith("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase))
+            if (background && coord != null && coord.Length == 2)
             {
                 var pt = FrameToPhysical(coord[0], coord[1], true, GetBool(p, "raw", false));
+                IntPtr target = FindDeepestChildAt(hwnd, pt.X, pt.Y);
                 var clientPt = new NativeMethods.POINT { X = pt.X, Y = pt.Y };
-                NativeMethods.ScreenToClient(hwnd, ref clientPt);
-                IntPtr child = NativeMethods.ChildWindowFromPointEx(hwnd, clientPt, NativeMethods.CWP_SKIPINVISIBLE | NativeMethods.CWP_SKIPDISABLED);
-                IntPtr target = (child != IntPtr.Zero) ? child : hwnd;
-                if (target != hwnd)
-                {
-                    clientPt = new NativeMethods.POINT { X = pt.X, Y = pt.Y };
-                    NativeMethods.ScreenToClient(target, ref clientPt);
-                }
+                NativeMethods.ScreenToClient(target, ref clientPt);
                 IntPtr lp = MakeLParam(clientPt.X, clientPt.Y);
                 uint downMsg = button == "right" ? NativeMethods.WM_RBUTTONDOWN : NativeMethods.WM_LBUTTONDOWN;
                 uint upMsg = button == "right" ? NativeMethods.WM_RBUTTONUP : NativeMethods.WM_LBUTTONUP;
+                IntPtr wpDown = button == "right" ? new IntPtr(2) : new IntPtr(1);
                 DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), pt.X, pt.Y, 0f, "Click (bg)", true);
-                NativeMethods.PostMessage(target, downMsg, new IntPtr(1), lp);
-                Thread.Sleep(15);
-                NativeMethods.PostMessage(target, upMsg, IntPtr.Zero, lp);
-                res = new Dictionary<string, object> { {"clicked", true}, {"method", "PostMessage"}, {"background", true}, {"physical", new[] { pt.X, pt.Y }} };
+                for (int i = 0; i < count; i++)
+                {
+                    NativeMethods.PostMessage(target, downMsg, wpDown, lp);
+                    Thread.Sleep(15);
+                    NativeMethods.PostMessage(target, upMsg, IntPtr.Zero, lp);
+                    if (i < count - 1) Thread.Sleep(40);
+                }
+                Thread.Sleep(25);
+                res = new Dictionary<string, object> { {"clicked", true}, {"method", "quiet:PostMessage"}, {"background", true}, {"physical", new[] { pt.X, pt.Y }} };
+                foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
                 AttachPostInclude(res, hwnd, p);
                 return res;
             }
@@ -2278,15 +2690,17 @@ namespace AntigravityComputerUse
         {
             IntPtr hwnd = GetHwnd(p);
             string text = GetString(p, "text", "");
-            bool replace = GetBool(p, "replace", false);
+            bool replace = GetBool(p, "replace", GetBool(p, "overwrite_existing", false));
             bool background = GetBool(p, "background", true);
             bool autoFindInput = GetBool(p, "autoFindInput", true);
+            if (background) InputGuardHooks.WaitForTypingPause();
+            IntPtr prevFg = NativeMethods.GetForegroundWindow();
             var cached = ResolveCachedElement(hwnd, p);
 
             if (cached == null && autoFindInput && !string.Equals(GetString(p, "target", ""), "focused", StringComparison.OrdinalIgnoreCase))
             {
                 if (_axCache.Count == 0 || (_appFrame != null && _appFrame.Hwnd != hwnd))
-                    CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"maxResults", 80} });
+                    CmdAppAxFind(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"maxResults", 80}, {"refresh", true} });
                 cached = _axCache.Values.FirstOrDefault(x => (x.Role == "Edit" || x.Role == "Document") && x.HasFocus && x.IsEnabled)
                       ?? _axCache.Values.FirstOrDefault(x => x.Role == "Edit" && x.IsEnabled);
             }
@@ -2294,8 +2708,8 @@ namespace AntigravityComputerUse
             Dictionary<string, object> res;
             if (cached != null)
             {
-                // Background-first UIA ValuePattern (zero focus steal, with clean COM-error fallback!)
-                if (background)
+                // Rung 1: UIA ValuePattern (zero focus steal + Tripwire rollback + 5s skip cache)
+                if (background && !ClaudeDesktopHelpers.ShouldSkipRung1(hwnd, "type"))
                 {
                     try
                     {
@@ -2308,16 +2722,70 @@ namespace AntigravityComputerUse
                                 string nextVal = replace ? text : ((vp.Current.Value ?? "") + text);
                                 DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "Input: " + cached.Name, true);
                                 vp.SetValue(nextVal);
+                                ClaudeDesktopHelpers.ClearRung1Failure(hwnd, "type");
                                 res = new Dictionary<string, object> { {"typed", text.Length}, {"method", "UIA.ValuePattern"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                                foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
                                 AttachPostInclude(res, hwnd, p);
                                 return res;
                             }
                         }
+                        ClaudeDesktopHelpers.RecordRung1Failure(hwnd, "type");
                     }
-                    catch { /* Cleanly fall through to foreground SendInput when ValuePattern.SetValue fails */ }
+                    catch { ClaudeDesktopHelpers.RecordRung1Failure(hwnd, "type"); }
                 }
+
+                // Rung 2: Quiet Win32 EM_SETSEL + EM_REPLACESEL for native Edit controls (Claude msg.rs parity!)
+                if (background)
+                {
+                    IntPtr child = FindDeepestChildAt(hwnd, cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2);
+                    string cls = GetWindowClassName(child);
+                    if (string.Equals(cls, "Edit", StringComparison.OrdinalIgnoreCase) || cls.IndexOf("RichEdit", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        IntPtr r1;
+                        if (replace)
+                            ClaudeWin32.SendMessageTimeoutW(child, ClaudeWin32.EM_SETSEL, IntPtr.Zero, new IntPtr(-1), ClaudeWin32.SMTO_ABORTIFHUNG, 400, out r1);
+                        ClaudeWin32.SendMessageTimeoutW(child, ClaudeWin32.EM_REPLACESEL, new IntPtr(1), text, ClaudeWin32.SMTO_ABORTIFHUNG, 800, out r1);
+                        DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), cached.ScreenX + cached.ScreenW / 2, cached.ScreenY + cached.ScreenH / 2, 0f, "EM_REPLACESEL", true);
+                        res = new Dictionary<string, object> { {"typed", text.Length}, {"method", replace ? "EM_SETSEL+EM_REPLACESEL" : "EM_REPLACESEL"}, {"background", true}, {"element_index", cached.Index}, {"name", cached.Name} };
+                        foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
+                        AttachPostInclude(res, hwnd, p);
+                        return res;
+                    }
+                }
+
                 CmdAppClick(new Dictionary<string, object> { {"hwnd", hwnd.ToInt64()}, {"element_index", cached.Index}, {"background", false} });
                 Thread.Sleep(25);
+            }
+            else if (background && !replace && text.Length <= 4000)
+            {
+                // Rung 2: Quiet chunked WM_CHAR for background typing (512-char chunks protecting UTF-16 surrogate pairs)
+                double[] coord = GetDoubleArray(p, "coordinate");
+                IntPtr target = hwnd;
+                if (coord != null && coord.Length == 2)
+                {
+                    var pt = FrameToPhysical(coord[0], coord[1], true, GetBool(p, "raw", false));
+                    target = FindDeepestChildAt(hwnd, pt.X, pt.Y);
+                }
+                int pos = 0;
+                while (pos < text.Length)
+                {
+                    CheckStop();
+                    int end = Math.Min(pos + 512, text.Length);
+                    if (end < text.Length && char.IsHighSurrogate(text[end - 1])) end = Math.Max(pos + 1, end - 1);
+                    for (int i = pos; i < end; i++)
+                    {
+                        char ch = text[i];
+                        if (ch == '\r') continue;
+                        if (ch == '\n') NativeMethods.PostMessage(target, ClaudeWin32.WM_KEYDOWN, new IntPtr(0x0D), IntPtr.Zero);
+                        else NativeMethods.PostMessage(target, NativeMethods.WM_CHAR, new IntPtr(ch), IntPtr.Zero);
+                    }
+                    pos = end;
+                    if (pos < text.Length) Thread.Sleep(10);
+                }
+                res = new Dictionary<string, object> { {"typed", text.Length}, {"method", "quiet:WM_CHAR"}, {"background", true} };
+                foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) res[kv.Key] = kv.Value;
+                AttachPostInclude(res, hwnd, p);
+                return res;
             }
             else FocusHwnd(hwnd);
 
@@ -2337,8 +2805,47 @@ namespace AntigravityComputerUse
         private static object CmdAppKey(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
+            bool background = GetBool(p, "background", true);
+            string combo = GetString(p, "combo", GetString(p, "text", GetString(p, "key", "")));
+            int repeat = Math.Max(1, GetInt(p, "repeat", 1));
+            IntPtr prevFg = NativeMethods.GetForegroundWindow();
+
+            // Rung 2: Quiet background WM_KEYDOWN/WM_KEYUP for single non-modifier keys (Enter, Tab, Escape, Arrows, Backspace...)
+            if (background && !string.IsNullOrWhiteSpace(combo) && !combo.Contains("+"))
+            {
+                bool needsShift;
+                ushort vk = KeyMap.Resolve(combo, out needsShift);
+                if (vk != 0 && !needsShift)
+                {
+                    InputGuardHooks.WaitForTypingPause();
+                    IntPtr target = hwnd;
+                    double[] coord = GetDoubleArray(p, "coordinate");
+                    if (coord != null && coord.Length == 2)
+                    {
+                        var pt = FrameToPhysical(coord[0], coord[1], true, GetBool(p, "raw", false));
+                        target = FindDeepestChildAt(hwnd, pt.X, pt.Y);
+                    }
+                    uint scan = NativeMethods.MapVirtualKey(vk, 0);
+                    IntPtr lpDown = new IntPtr(1 | ((int)scan << 16));
+                    IntPtr lpUp = new IntPtr(unchecked((int)(0xC0000001u | (scan << 16))));
+                    for (int r = 0; r < repeat; r++)
+                    {
+                        NativeMethods.PostMessage(target, ClaudeWin32.WM_KEYDOWN, new IntPtr(vk), lpDown);
+                        Thread.Sleep(12);
+                        NativeMethods.PostMessage(target, ClaudeWin32.WM_KEYUP, new IntPtr(vk), lpUp);
+                        if (r < repeat - 1) Thread.Sleep(25);
+                    }
+                    var bgRes = new Dictionary<string, object> { {"pressed", combo}, {"repeat", repeat}, {"method", "quiet:WM_KEYDOWN"}, {"background", true} };
+                    foreach (var kv in ClaudeDesktopHelpers.RestoreFocusIfStolen(prevFg, hwnd)) bgRes[kv.Key] = kv.Value;
+                    AttachPostInclude(bgRes, hwnd, p);
+                    return bgRes;
+                }
+            }
+
             FocusHwnd(hwnd);
-            var res = (Dictionary<string, object>)CmdKey(p);
+            var keyP = new Dictionary<string, object>(p);
+            if (!keyP.ContainsKey("text") && !keyP.ContainsKey("key")) keyP["text"] = combo;
+            var res = (Dictionary<string, object>)CmdKey(keyP);
             AttachPostInclude(res, hwnd, p);
             return res;
         }
@@ -2349,10 +2856,16 @@ namespace AntigravityComputerUse
             bool background = GetBool(p, "background", true);
             string dir = GetString(p, "direction", "down").ToLowerInvariant();
             int amount = GetInt(p, "amount", 3);
+            if (p.ContainsKey("dy") && p["dy"] != null)
+            {
+                int dy = GetInt(p, "dy", -3);
+                dir = dy < 0 ? "down" : "up";
+                amount = Math.Max(1, Math.Abs(dy));
+            }
 
-            // Background-first WM_MOUSEWHEEL / WM_MOUSEHWHEEL works cleanly without stealing window focus!
             if (background)
             {
+                InputGuardHooks.WaitForTypingPause();
                 var rect = GetWindowBounds(hwnd);
                 double[] coord = GetDoubleArray(p, "coordinate");
                 Point pt = (coord != null && coord.Length == 2)
@@ -2368,7 +2881,7 @@ namespace AntigravityComputerUse
                 DesktopOverlayManager.UpdateCursor(GetOverlayBounds(true, hwnd), pt.X, pt.Y, 0f, "Scroll (bg)", false);
                 NativeMethods.PostMessage(targetChild, msg, wp, lp);
                 if (targetChild != hwnd) NativeMethods.PostMessage(hwnd, msg, wp, lp);
-                var bgRes = new Dictionary<string, object> { {"scrolled", true}, {"method", "PostMessage"}, {"background", true}, {"direction", dir}, {"amount", amount} };
+                var bgRes = new Dictionary<string, object> { {"scrolled", true}, {"method", "quiet:WM_MOUSEWHEEL"}, {"background", true}, {"direction", dir}, {"amount", amount} };
                 AttachPostInclude(bgRes, hwnd, p);
                 return bgRes;
             }
@@ -2379,32 +2892,129 @@ namespace AntigravityComputerUse
             return res;
         }
 
+        // Claude app_drag parity: supports straight drag (start_coordinate -> coordinate/to_coordinate) AND multi-point path [[x,y], ...]
         private static object CmdAppDrag(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
             FocusHwnd(hwnd);
-            var res = (Dictionary<string, object>)CmdDrag(p, true);
+            if (p.ContainsKey("path") && p["path"] is System.Collections.IEnumerable && !(p["path"] is string))
+            {
+                var pts = new List<Point>();
+                bool raw = GetBool(p, "raw", false);
+                foreach (var item in (System.Collections.IEnumerable)p["path"])
+                {
+                    var arr = item as System.Collections.IEnumerable;
+                    if (arr == null) continue;
+                    var nums = new List<double>();
+                    foreach (var n in arr) nums.Add(Convert.ToDouble(n));
+                    if (nums.Count >= 2) pts.Add(FrameToPhysical(nums[0], nums[1], true, raw));
+                }
+                if (pts.Count < 2) throw new ArgumentException("path must have at least 2 [x, y] points");
+                var ob = GetOverlayBounds(true, hwnd);
+                SmoothMoveTo(pts[0].X, pts[0].Y, 80, ob, "Dragging");
+                SendMouseRaw(pts[0].X, pts[0].Y, NativeMethods.MOUSEEVENTF_LEFTDOWN, 0);
+                try
+                {
+                    for (int i = 1; i < pts.Count; i++)
+                    {
+                        SmoothMoveTo(pts[i].X, pts[i].Y, 120, ob, "Dragging");
+                        Thread.Sleep(15);
+                    }
+                }
+                finally
+                {
+                    SendMouseRaw(pts[pts.Count - 1].X, pts[pts.Count - 1].Y, NativeMethods.MOUSEEVENTF_LEFTUP, 0);
+                }
+                var pathRes = new Dictionary<string, object> { {"dragged", true}, {"waypoints", pts.Count} };
+                AttachPostInclude(pathRes, hwnd, p);
+                return pathRes;
+            }
+
+            var dragP = new Dictionary<string, object>(p);
+            if (dragP.ContainsKey("to_coordinate") && dragP["to_coordinate"] != null)
+            {
+                if (!dragP.ContainsKey("start_coordinate") && dragP.ContainsKey("coordinate"))
+                    dragP["start_coordinate"] = dragP["coordinate"];
+                dragP["coordinate"] = dragP["to_coordinate"];
+            }
+            var res = (Dictionary<string, object>)CmdDrag(dragP, true);
             AttachPostInclude(res, hwnd, p);
             return res;
         }
 
+        // Claude app_menu parity: Dual route — silent Win32 HMENU (list + WM_COMMAND) first, UIA MenuBar fallback with fuzzy closestMatch!
         private static object CmdAppMenu(Dictionary<string, object> p)
         {
             IntPtr hwnd = GetHwnd(p);
-            string pathStr = GetString(p, "path", GetString(p, "item", ""));
-            if (string.IsNullOrWhiteSpace(pathStr)) throw new ArgumentException("path (e.g. 'File > Save') is required");
-            var segments = pathStr.Split(new[] { '>', '/' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToArray();
+            string mode = GetString(p, "mode", "invoke").ToLowerInvariant();
+            string[] segments;
+            if (p.ContainsKey("path") && p["path"] is System.Collections.IEnumerable && !(p["path"] is string))
+            {
+                segments = GetStringArray(p, "path");
+            }
+            else
+            {
+                string pathStr = GetString(p, "path", GetString(p, "item", ""));
+                segments = string.IsNullOrWhiteSpace(pathStr)
+                    ? new string[0]
+                    : pathStr.Split(new[] { '>', '/' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).ToArray();
+            }
 
+            // Route 1: Classic Win32 HMENU (completely silent, zero menu popup, zero focus steal!)
+            var hmenuRes = ClaudeDesktopHelpers.TryWin32HMenu(hwnd, segments, mode);
+            if (hmenuRes != null && string.Equals(Convert.ToString(hmenuRes["outcome"]), "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                AttachPostInclude(hmenuRes, hwnd, p);
+                return hmenuRes;
+            }
+
+            // Route 2: UIA MenuBar walking
             var root = AutomationElement.FromHandle(hwnd);
+            if (mode == "list" && segments.Length == 0)
+            {
+                var foundAll = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem));
+                var names = new List<string>();
+                for (int i = 0; i < foundAll.Count && i < 60; i++)
+                {
+                    try { string nm = foundAll[i].Current.Name; if (!string.IsNullOrWhiteSpace(nm)) names.Add(nm); } catch { }
+                }
+                return new Dictionary<string, object> { {"outcome", "ok"}, {"route", "uia_menubar"}, {"items", names} };
+            }
+
+            if (segments.Length == 0) throw new ArgumentException("path (array or 'File > Save') is required for app_menu invoke");
             AutomationElement currentScope = root;
+            string lastMatched = "";
             foreach (var seg in segments)
             {
                 var cond = new AndCondition(
                     new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem),
                     new PropertyCondition(AutomationElement.NameProperty, seg, PropertyConditionFlags.IgnoreCase));
                 var found = currentScope.FindFirst(TreeScope.Descendants, cond) ?? root.FindFirst(TreeScope.Descendants, cond);
-                if (found == null) throw new InvalidOperationException("Menu item not found: " + seg);
-
+                if (found == null)
+                {
+                    // Fuzzy substring match fallback (handles ellipsis like "Save As…")
+                    var allItems = currentScope.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem));
+                    var candidates = new List<string>();
+                    for (int i = 0; i < allItems.Count && i < 60; i++)
+                    {
+                        try
+                        {
+                            string nm = allItems[i].Current.Name ?? "";
+                            if (!string.IsNullOrEmpty(nm)) candidates.Add(nm);
+                            if (found == null && nm.IndexOf(seg, StringComparison.OrdinalIgnoreCase) >= 0) found = allItems[i];
+                        }
+                        catch { }
+                    }
+                    if (found == null)
+                    {
+                        return new Dictionary<string, object>
+                        {
+                            {"outcome", "unsupported"}, {"route", "uia_menubar"},
+                            {"reasonCode", "menu_item_not_found"}, {"searched", seg}, {"items", candidates}
+                        };
+                    }
+                }
+                lastMatched = found.Current.Name ?? seg;
                 object pat;
                 if (found.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat))
                 {
@@ -2424,7 +3034,9 @@ namespace AntigravityComputerUse
                     Thread.Sleep(80);
                 }
             }
-            return new Dictionary<string, object> { {"invoked", pathStr} };
+            var uiaRes = new Dictionary<string, object> { {"outcome", "ok"}, {"route", "uia_menubar"}, {"pressedTitle", lastMatched}, {"invoked", string.Join(" > ", segments)} };
+            AttachPostInclude(uiaRes, hwnd, p);
+            return uiaRes;
         }
     }
 }

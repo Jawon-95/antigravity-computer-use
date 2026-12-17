@@ -42,5 +42,20 @@ if (wins.windows.length > 0) {
   }
 }
 
+// Verify open_application fails fast with SEE_MASK_FLAG_NO_UI (never hangs on a modal dialog)
+{
+  const t0 = Date.now();
+  let failedFast = false;
+  try {
+    await engine.call('open_application', { app: '__nonexistent_agy_test_app_99999__', quiet: true });
+  } catch (err) {
+    failedFast = Date.now() - t0 < 2000;
+    console.log(`[${Date.now() - t0}ms] open_application(nonexistent) rejected cleanly: ${err.message}`);
+  }
+  if (!failedFast) {
+    throw new Error('open_application(nonexistent) did not fail fast!');
+  }
+}
+
 await engine.stop();
 console.log('Desktop engine smoke test PASSED.');

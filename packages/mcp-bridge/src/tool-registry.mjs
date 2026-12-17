@@ -3,25 +3,27 @@
 export const DESKTOP_TOOLS = [
   {
     name: 'screenshot',
-    description: 'Capture the active desktop display. Returns a downsampled image plus exact coordinate frame metadata. Subsequent screen clicks use this screenshot coordinate space; never rescale coordinates yourself.',
+    description: 'Capture the active desktop display using Claude token-budget scaling (28px/token, 1568 cap) and adaptive JPEG compression. Pass scale (e.g. 0.5 for ~1/4 tokens) when checking coarse state; coordinates always remain locked to the full reference frame.',
     inputSchema: {
       type: 'object',
       properties: {
         displayIndex: { type: 'number', description: 'Optional display index (from list_displays).' },
-        maxWidth: { type: 'number', description: 'Max output width in px (default 1280).' },
-        maxHeight: { type: 'number', description: 'Max output height in px (default 800).' },
-        format: { type: 'string', enum: ['jpeg', 'png'], description: 'Image format (default jpeg).' },
-        quality: { type: 'number', description: 'JPEG quality 20-100 (default 85).' }
+        scale: { type: 'number', description: 'Optional scale factor 0.1-1.0 (e.g. 0.5 cuts vision tokens by ~75% while keeping coordinates in the full reference frame).' },
+        maxWidth: { type: 'number', description: 'Optional max output width in px (overrides token-budget default).' },
+        maxHeight: { type: 'number', description: 'Optional max output height in px (overrides token-budget default).' },
+        format: { type: 'string', enum: ['jpeg', 'png'], description: 'Image format (default jpeg with adaptive quality).' },
+        quality: { type: 'number', description: 'Initial JPEG quality 10-100 (default 75, auto-steps down if >1.398MB).' }
       }
     }
   },
   {
     name: 'zoom',
-    description: 'Zoom into a region [x0, y0, x1, y1] of the most recent full-screen screenshot at full native resolution. Click coordinates always remain in the full-screen screenshot coordinate frame.',
+    description: 'Live-crop and zoom into region [x0, y0, x1, y1] of the active desktop display at full native resolution. Click coordinates always remain in the full-screen reference coordinate frame.',
     inputSchema: {
       type: 'object',
       properties: {
         region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4, description: '[x0, y0, x1, y1] in the last screenshot coordinate space.' },
+        scale: { type: 'number', description: 'Optional scale factor 0.1-1.0.' },
         maxWidth: { type: 'number' },
         format: { type: 'string', enum: ['png', 'jpeg'] }
       },
@@ -169,10 +171,13 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'wait',
-    description: 'Wait for duration seconds.',
+    description: 'Wait up to duration seconds. With smart: true (default when duration >= 0.8s), polls a 64x40 luma thumbnail and returns early once the screen changes and settles (saving latency).',
     inputSchema: {
       type: 'object',
-      properties: { duration: { type: 'number', description: 'Seconds to wait (default 1).' } }
+      properties: {
+        duration: { type: 'number', description: 'Max seconds to wait (default 1).' },
+        smart: { type: 'boolean', description: 'Smart early-exit once screen updates and stabilizes (default true for waits >= 0.8s).' }
+      }
     }
   },
   {
@@ -210,29 +215,47 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'list_apps',
-    description: 'List running GUI applications with main windows.',
-    inputSchema: { type: 'object', properties: {} }
-  },
-  {
-    name: 'open_application',
-    description: 'Launch a desktop application, executable, or URI.',
+    description: 'List both running GUI applications and installed Windows applications (AUMIDs + Registry App Paths).',
     inputSchema: {
       type: 'object',
       properties: {
-        app: { type: 'string', description: 'Executable name, full path, or URI.' },
-        args: { type: 'string' }
+        includeInstalled: { type: 'boolean', description: 'Include installed apps/AUMIDs (default true).' }
+      }
+    }
+  },
+  {
+    name: 'open_application',
+    description: 'Launch a desktop application, executable, URI, or Windows AUMID. Defaults to quiet: true (LockSetForegroundWindow) to avoid stealing user focus.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        app: { type: 'string', description: 'Executable name, full path, URI, or Windows AUMID.' },
+        args: { type: 'string' },
+        quiet: { type: 'boolean', description: 'Default true: avoid stealing focus when launching.' }
       },
       required: ['app']
     }
   },
   {
     name: 'computer_batch',
-    description: 'Execute a sequence of desktop actions in ONE round-trip (e.g. click -> type -> key -> wait -> screenshot).',
+    description: 'Execute a sequence of desktop actions in ONE round-trip (locks the coordinate frame until the batch completes so mid-batch screenshots do not shift subsequent coordinates). Accepts actions or steps.',
     inputSchema: {
       type: 'object',
       properties: {
+        actions: {
+          type: 'array',
+          description: 'Claude-compatible action list (each item has action and parameters).',
+          items: {
+            type: 'object',
+            properties: {
+              action: { type: 'string' },
+              input: { type: 'object' }
+            }
+          }
+        },
         steps: {
           type: 'array',
+          description: 'Alias for actions.',
           items: {
             type: 'object',
             properties: {
@@ -243,14 +266,13 @@ export const DESKTOP_TOOLS = [
         },
         stopOnError: { type: 'boolean' },
         delayMs: { type: 'number' }
-      },
-      required: ['steps']
+      }
     }
   },
   // App-Scoped Mode
   {
     name: 'app_list_windows',
-    description: 'List visible desktop windows (hwnd, pid, processName, title, bounds) for app-scoped control.',
+    description: 'List visible desktop windows (hwnd, pid, processName, title, framework, elevated, bounds) for app-scoped control.',
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string', description: 'Optional substring filter on title or process name.' } }
@@ -258,24 +280,32 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'app_focus',
-    description: 'Restore and bring a target window (hwnd) to the foreground.',
+    description: 'Focus a specific UI element inside a window (element_index/element_name) without stealing foreground, OR bring a target window (hwnd) to the foreground.',
     inputSchema: {
       type: 'object',
-      properties: { hwnd: { type: 'number' } },
+      properties: {
+        hwnd: { type: 'number' },
+        element_index: { type: 'number', description: 'Optional UIA element index to focus via SetFocus().' },
+        element_name: { type: 'string', description: 'Optional UIA element name to focus via SetFocus().' },
+        bringToFront: { type: 'boolean', description: 'Whether to raise the window to foreground (default true if no element specified, false if focusing an element).' },
+        include: { type: 'string', enum: ['tree', 'image', 'both'] }
+      },
       required: ['hwnd']
     }
   },
   {
     name: 'app_screenshot',
-    description: 'Capture a single window cleanly via PrintWindow and establish its window-scoped coordinate frame. Supports include: "both" (default), "image", or "tree".',
+    description: 'Capture a single window cleanly via DPI-matched PrintWindow + owned popup compositing + Chromium occlusion wake + silent DWMWA_CLOAK restore. Supports include: "both", "image", or "tree" (zero-image token-saving mode) and scale (0.1-1.0).',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
-        include: { type: 'string', enum: ['both', 'image', 'tree'] },
+        include: { type: 'string', enum: ['both', 'image', 'tree'], description: 'Use "tree" for zero-image token-saving UIA inspection.' },
+        scale: { type: 'number', description: 'Optional scale factor 0.1-1.0 (e.g. 0.5 cuts image tokens by ~75% while keeping coordinates in full reference frame).' },
         maxWidth: { type: 'number' },
         maxHeight: { type: 'number' },
-        format: { type: 'string', enum: ['jpeg', 'png'] }
+        format: { type: 'string', enum: ['jpeg', 'png'] },
+        quality: { type: 'number' }
       },
       required: ['hwnd']
     }
@@ -286,32 +316,41 @@ export const DESKTOP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 }
+        region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+        scale: { type: 'number' },
+        maxWidth: { type: 'number' },
+        format: { type: 'string', enum: ['png', 'jpeg'] }
       },
       required: ['region']
     }
   },
   {
     name: 'app_ax_find',
-    description: 'Search Windows UI Automation (UIA) elements inside a window, returning element_index, role, name, and window-relative box [x, y, w, h].',
+    description: 'Search Windows UI Automation (UIA) elements inside a window (uses fast cached tree first; primes Chromium/Electron accessibility via oleacc). Returns element_index, role, name, and window-relative box [x, y, w, h].',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
         query: { type: 'string' },
+        title_contains: { type: 'string', description: 'Alias for query substring filter.' },
         role: { type: 'string' },
         maxResults: { type: 'number' },
-        interactiveOnly: { type: 'boolean' }
+        interactiveOnly: { type: 'boolean' },
+        refresh: { type: 'boolean', description: 'Force fresh UIA walk instead of reading cached tree.' }
       }
     }
   },
   {
     name: 'app_read_element',
-    description: 'Read detailed UIA properties (value, toggleState, enabled, focused) of an element_index from app_ax_find.',
+    description: 'Read detailed UIA properties (ValuePattern, TextPattern visible text up to maxChars, RangeValuePattern, ExpandCollapsePattern, ToggleState, enabled, focused) of an element by element_index or element_name.',
     inputSchema: {
       type: 'object',
-      properties: { element_index: { type: 'number' } },
-      required: ['element_index']
+      properties: {
+        element_index: { type: 'number' },
+        element_name: { type: 'string' },
+        hwnd: { type: 'number' },
+        maxChars: { type: 'number', description: 'Max text characters to return (default 4000).' }
+      }
     }
   },
   {
@@ -356,15 +395,17 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'app_key',
-    description: 'Send a key or combo to a target window.',
+    description: 'Send a key or combo to a target window (tries background WM_KEYDOWN/WM_KEYUP first for simple keys when background: true, falling back to foreground SendInput with typing-pause guard).',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
-        text: { type: 'string' },
-        repeat: { type: 'number' }
-      },
-      required: ['text']
+        text: { type: 'string', description: 'Key or combo string (e.g. "Return", "ctrl+s").' },
+        combo: { type: 'string', description: 'Alias for text.' },
+        repeat: { type: 'number' },
+        background: { type: 'boolean', description: 'Default true: try quiet Win32 key messages first.' },
+        include: { type: 'string', enum: ['tree', 'image', 'both'] }
+      }
     }
   },
   {
@@ -374,6 +415,8 @@ export const DESKTOP_TOOLS = [
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
+        element_index: { type: 'number', description: 'Optional UIA element_index to scroll via ScrollPattern (Rung 1).' },
+        element_name: { type: 'string', description: 'Optional UIA element_name to scroll via ScrollPattern (Rung 1).' },
         coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
         direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
         amount: { type: 'number' },
@@ -385,54 +428,93 @@ export const DESKTOP_TOOLS = [
   },
   {
     name: 'app_drag',
-    description: 'Drag inside a target window from start_coordinate to coordinate.',
+    description: 'Drag inside a target window from start_coordinate to coordinate/to_coordinate, or along a multi-point path [[x0,y0],[x1,y1],...].',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
         start_coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }
-      },
-      required: ['start_coordinate', 'coordinate']
+        coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        to_coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        path: {
+          type: 'array',
+          description: 'Optional multi-point drag path [[x0,y0], [x1,y1], ...].',
+          items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }
+        },
+        durationMs: { type: 'number', description: 'Optional drag duration in milliseconds (default 280).' },
+        include: { type: 'string', enum: ['tree', 'image', 'both'] }
+      }
     }
   },
   {
     name: 'overlay_control',
-    description: 'Control the Antigravity cosmic aurora screen-edge glow, virtual cursor, and user mouse collision watch.',
+    description: 'Control the Claude-style terracotta screen-edge glow, Stop bar, Fitts-Law virtual cursor, and WH_KEYBOARD_LL/WH_MOUSE_LL user collision watch.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['show', 'hide', 'enable', 'disable', 'status'] },
         label: { type: 'string' },
-        collisionWatch: { type: 'boolean', description: 'Auto-pause when user manually moves the mouse.' }
+        collisionWatch: { type: 'boolean', description: 'Auto-pause when user manually moves the mouse or presses Escape.' }
       },
       required: ['action']
     }
   },
   {
     name: 'app_menu',
-    description: 'Invoke a desktop application menu path via UIAutomation (e.g. "File > Save" or "Edit > Copy").',
+    description: 'List or silently invoke a desktop application menu path via dual-route Win32 HMENU (WM_COMMAND, zero focus steal) + UIAutomation fallback (e.g. "File > Save" or mode: "list").',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
-        path: { type: 'string', description: 'Menu path separated by ">" or "/".' }
-      },
-      required: ['path']
+        mode: { type: 'string', enum: ['invoke', 'list'], description: 'invoke (default) or list all menu items.' },
+        path: { type: 'string', description: 'Menu path separated by ">" or "/" (required when mode is invoke).' }
+      }
     }
   },
   {
     name: 'app_batch',
-    description: 'Execute a sequence of app-scoped actions on a target hwnd in ONE round-trip.',
+    description: 'Execute a sequence of app-scoped actions on a target hwnd in ONE round-trip (supports both full names like app_click and Claude short names like click/type/key/scroll/screenshot, plus target inheritance). Accepts actions or steps.',
     inputSchema: {
       type: 'object',
       properties: {
         hwnd: { type: 'number' },
-        steps: { type: 'array', items: { type: 'object' } },
+        actions: { type: 'array', items: { type: 'object' }, description: 'Claude-compatible action list.' },
+        steps: { type: 'array', items: { type: 'object' }, description: 'Alias for actions.' },
         stopOnError: { type: 'boolean' },
         delayMs: { type: 'number' }
+      }
+    }
+  },
+  {
+    name: 'app_release',
+    description: 'Release control of an app window (clears app focus/cache, re-minimizes if it was silently restored via DWMWA_CLOAK, and hides active glow).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hwnd: { type: 'number' },
+        reminimize: { type: 'boolean', description: 'Re-minimize window if it was minimized before capture.' }
+      }
+    }
+  },
+  {
+    name: 'app_bring_to_current_space',
+    description: 'Bring a minimized or background app window cleanly onto the current desktop space.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hwnd: { type: 'number' }
       },
-      required: ['steps']
+      required: ['hwnd']
+    }
+  },
+  {
+    name: 'session_guard_state',
+    description: 'Inspect hardware input guard state (physical Esc abort flag, active user typing/mouse collision, screen lock status, and Rung-1 skip cache status).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        resetEsc: { type: 'boolean', description: 'Optionally clear the physical Escape abort flag.' }
+      }
     }
   }
 ];
@@ -454,7 +536,7 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'tabs_context_mcp',
-    description: 'Get open tabs and the blue Antigravity Tab Group state. Pass createIfEmpty: true to automatically create the isolated Antigravity Tab Group and background tab.',
+    description: 'Get open tabs and the isolated orange Antigravity Tab Group state. Pass createIfEmpty: true to automatically create the isolated Antigravity Tab Group and background tab.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -486,12 +568,13 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'navigate',
-    description: 'Navigate a tab to a URL, or "back", "forward", "reload".',
+    description: 'Navigate a tab to a URL, or "back", "forward", "reload". Supports force: true to automatically accept beforeunload dialogs.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'number' },
         url: { type: 'string' },
+        force: { type: 'boolean', description: 'If true, auto-accepts beforeunload prompt; otherwise dismisses and reports it.' },
         timeoutMs: { type: 'number' }
       },
       required: ['url']
@@ -584,7 +667,7 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'browser_computer',
-    description: 'Control the browser tab via CDP: screenshot, zoom, left_click, double_click, triple_click, right_click, middle_click, hover, mouse_move, left_click_drag, type, key, hold_key, scroll, scroll_to, wait. Accepts coordinate [x, y] or ref ("ref_N"). Pass returnDiff: true on click/type/key/scroll to get the compact incremental page diff directly in the same call.',
+    description: 'Control the browser tab via CDP (with 20s idle auto-detach, Windows 16x16 background screencast keep-alive, token-budget scaling, sensitive input #808080 masking, and Web Animations cursor glide): screenshot, zoom, left_click, double_click, triple_click, right_click, middle_click, hover, mouse_move, left_click_drag, type, key, hold_key, scroll, scroll_to, wait. Accepts coordinate [x, y] or ref ("ref_N"). Pass scale (e.g. 0.5) on screenshot to save ~75% vision tokens while keeping coordinates in the full reference frame.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -606,8 +689,14 @@ export const BROWSER_TOOLS = [
         scroll_direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
         scroll_amount: { type: 'number' },
         region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+        scale: { type: 'number', description: 'Optional screenshot scale 0.1-1.0 (e.g. 0.5 cuts vision tokens by ~75% while keeping coordinates locked to full reference frame).' },
+        maxWidth: { type: 'number' },
+        maxHeight: { type: 'number' },
+        format: { type: 'string', enum: ['jpeg', 'png'] },
+        quality: { type: 'number' },
         duration: { type: 'number' },
         repeat: { type: 'number' },
+        expected_origin: { type: 'string', description: 'Optional origin guard for type/click actions (aborts if tab navigated to another origin).' },
         returnDiff: { type: 'boolean', description: 'Return compact incremental page diff right after the action (saves a follow-up read_page call and tokens).' },
         settleMs: { type: 'number', description: 'Wait ms before capturing diff (default 250).' }
       },
@@ -616,12 +705,14 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'javascript_tool',
-    description: 'Execute JavaScript in the context of a browser tab via CDP Runtime.evaluate and return the result.',
+    description: 'Execute JavaScript in a browser tab via CDP Runtime.evaluate with replMode: true (bare expressions and top-level await return automatically; explicit return statements also supported, 30s timeout).',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'number' },
-        text: { type: 'string', description: 'JavaScript code (supports await and return).' }
+        text: { type: 'string', description: 'JavaScript code (supports bare expressions, top-level await, and return).' },
+        expected_origin: { type: 'string', description: 'Optional origin guard (rejects if current page origin does not match).' },
+        timeoutMs: { type: 'number', description: 'Optional execution timeout in ms (default 30000).' }
       },
       required: ['text']
     }
@@ -668,27 +759,40 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'file_upload',
-    description: 'Upload local file(s) to an <input type="file"> element via CDP DOM.setFileInputFiles (by ref_N or CSS selector).',
+    description: 'Upload file(s) to an <input type="file"> element (supports both local file paths via CDP DOM.setFileInputFiles and base64 files via Shadow-DOM-penetrating DataTransfer).',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'number' },
         ref: { type: 'string' },
         selector: { type: 'string' },
-        paths: { type: 'array', items: { type: 'string' } }
-      },
-      required: ['paths']
+        paths: { type: 'array', items: { type: 'string' }, description: 'Local file paths to attach via CDP DOM.setFileInputFiles.' },
+        files: {
+          type: 'array',
+          description: 'Base64-encoded files to inject via DataTransfer.',
+          items: {
+            type: 'object',
+            properties: {
+              data: { type: 'string' },
+              name: { type: 'string' },
+              mimeType: { type: 'string' }
+            },
+            required: ['data', 'name']
+          }
+        }
+      }
     }
   },
   {
     name: 'upload_image',
-    description: 'Inject the last captured screenshot (or provided base64 image) into a file input or drop zone via DataTransfer.',
+    description: 'Inject the last captured screenshot (or provided base64 image) into a file input, ref, selector, or drag-and-drop coordinate via DataTransfer.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'number' },
         ref: { type: 'string' },
         selector: { type: 'string' },
+        coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Optional viewport coordinate for drag-and-drop upload targets.' },
         imageBase64: { type: 'string' },
         mimeType: { type: 'string' },
         filename: { type: 'string' }
@@ -697,11 +801,25 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'gif_creator',
-    description: 'Record browser screenshots during automation sessions ("start_recording", "stop_recording", "export", "clear", "status").',
+    description: 'Record browser actions and export a real animated GIF89a with optional click indicators, drag paths, action labels, and progress bar ("start_recording", "stop_recording", "export", "clear", "status").',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['start_recording', 'stop_recording', 'export', 'clear', 'status'] }
+        tabId: { type: 'number' },
+        action: { type: 'string', enum: ['start_recording', 'stop_recording', 'export', 'clear', 'status'] },
+        download: { type: 'boolean', description: 'When exporting, trigger browser download of the animated GIF.' },
+        filename: { type: 'string', description: 'Output GIF filename (default antigravity-recording.gif).' },
+        coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Optional drop-zone coordinate to drag-drop the exported GIF onto.' },
+        options: {
+          type: 'object',
+          properties: {
+            showClickIndicators: { type: 'boolean' },
+            showDragPaths: { type: 'boolean' },
+            showActionLabels: { type: 'boolean' },
+            showProgressBar: { type: 'boolean' },
+            showWatermark: { type: 'boolean' }
+          }
+        }
       },
       required: ['action']
     }
@@ -716,25 +834,40 @@ export const BROWSER_TOOLS = [
   },
   {
     name: 'browser_batch',
-    description: 'Execute a sequence of browser tool calls in ONE single round-trip.',
+    description: 'Execute a sequence of browser tool calls in ONE single round-trip with pending coordinate-frame locking, cross-host navigation guard, and automatic diagnostic screenshot on failure. Accepts actions or steps.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'number' },
-        steps: {
+        actions: {
           type: 'array',
+          description: 'Claude-compatible action list (supports name/tool/action and input/args).',
           items: {
             type: 'object',
             properties: {
               name: { type: 'string' },
+              action: { type: 'string' },
+              input: { type: 'object' }
+            }
+          }
+        },
+        steps: {
+          type: 'array',
+          description: 'Alias for actions.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              action: { type: 'string' },
               input: { type: 'object' }
             }
           }
         },
         stopOnError: { type: 'boolean' },
-        delayMs: { type: 'number' }
-      },
-      required: ['steps']
+        delayMs: { type: 'number' },
+        crossHostGuard: { type: 'boolean', description: 'Default true: abort remaining steps if navigation crosses origins.' },
+        screenshotOnError: { type: 'boolean', description: 'Default true: attach diagnostic screenshot on non-abort failure.' }
+      }
     }
   }
 ];
@@ -743,7 +876,7 @@ export const ALL_TOOLS = [...DESKTOP_TOOLS, ...BROWSER_TOOLS];
 export const DESKTOP_TOOL_NAMES = new Set(DESKTOP_TOOLS.map((t) => t.name));
 export const BROWSER_TOOL_NAMES = new Set(BROWSER_TOOLS.map((t) => t.name));
 
-// Convert raw tool result into MCP Content[] (promoting screenshots to native MCP image blocks)
+// Convert raw tool result into MCP Content[] (promoting screenshots & exported GIFs to native MCP image blocks)
 export function formatMcpToolResult(result) {
   const content = [];
   if (result && typeof result === 'object' && typeof result.imageBase64 === 'string') {
@@ -759,11 +892,25 @@ export function formatMcpToolResult(result) {
     });
     return { content };
   }
+  if (result && typeof result === 'object' && typeof result.gifBase64 === 'string') {
+    const { gifBase64, mimeType, ...meta } = result;
+    content.push({
+      type: 'image',
+      data: gifBase64,
+      mimeType: mimeType || 'image/gif',
+    });
+    content.push({
+      type: 'text',
+      text: JSON.stringify({ ...meta, _gifAttached: true }),
+    });
+    return { content };
+  }
 
-  // Handle batch results that contain screenshots inside steps
+  // Handle batch results that contain screenshots (or failure diagnosticScreenshot / GIF) inside steps
   if (result && Array.isArray(result.steps)) {
     const cleanSteps = [];
     for (const s of result.steps) {
+      let cleaned = s;
       if (s.result && typeof s.result.imageBase64 === 'string') {
         const { imageBase64, mimeType, ...meta } = s.result;
         content.push({
@@ -771,10 +918,26 @@ export function formatMcpToolResult(result) {
           data: imageBase64,
           mimeType: mimeType || 'image/jpeg',
         });
-        cleanSteps.push({ ...s, result: { ...meta, _imageAttached: true } });
-      } else {
-        cleanSteps.push(s);
+        cleaned = { ...cleaned, result: { ...meta, _imageAttached: true } };
+      } else if (s.result && typeof s.result.gifBase64 === 'string') {
+        const { gifBase64, mimeType, ...meta } = s.result;
+        content.push({
+          type: 'image',
+          data: gifBase64,
+          mimeType: mimeType || 'image/gif',
+        });
+        cleaned = { ...cleaned, result: { ...meta, _gifAttached: true } };
       }
+      if (s.diagnosticScreenshot && typeof s.diagnosticScreenshot.imageBase64 === 'string') {
+        const { imageBase64, mimeType, ...meta } = s.diagnosticScreenshot;
+        content.push({
+          type: 'image',
+          data: imageBase64,
+          mimeType: mimeType || 'image/jpeg',
+        });
+        cleaned = { ...cleaned, diagnosticScreenshot: { ...meta, _imageAttached: true } };
+      }
+      cleanSteps.push(cleaned);
     }
     content.unshift({
       type: 'text',

@@ -39,7 +39,7 @@ assert.ok(manifest.permissions.includes('debugger'));
 assert.ok(!manifest.permissions.includes('identity'), 'Extension must NOT require identity/login');
 assert.ok(!manifest.externally_connectable, 'Extension must NOT couple to external sites');
 
-for (const rel of ['background.js', 'popup.js', 'content/accessibility-tree.js', 'content/visual-indicator.js']) {
+for (const rel of ['background.js', 'popup.js', 'lib/gif-encoder.js', 'content/accessibility-tree.js', 'content/visual-indicator.js']) {
   execFileSync(process.execPath, ['--check', path.join(extRoot, rel)]);
   console.log(`  syntax OK: ${rel}`);
 }

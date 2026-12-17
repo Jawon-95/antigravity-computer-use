@@ -12,11 +12,13 @@ export class BridgeHub {
     this.hostingWs = false;
     this.proxyMode = false;
 
-    // browserId -> { conn, info, connectedAt }
+    // browserId -> { conn, info, connectedAt, lastSeenAt }
     this.browsers = new Map();
     this.activeBrowserId = null;
     this.nextReqId = 1;
     this.pendingBrowserCalls = new Map();
+    this._keepaliveTimer = null;
+    this.onTakeover = null;
   }
 
   async start({ allowProxyFallback = true } = {}) {
@@ -47,21 +49,45 @@ export class BridgeHub {
   }
 
   _wireWsServer() {
+    if (!this._keepaliveTimer) {
+      this._keepaliveTimer = setInterval(() => {
+        const now = Date.now();
+        for (const [, entry] of this.browsers.entries()) {
+          if (now - entry.lastSeenAt > 40000) {
+            entry.conn.close();
+          } else {
+            entry.conn.ping();
+          }
+        }
+      }, 15000);
+      this._keepaliveTimer.unref?.();
+    }
+
     this.wsServer.on('connection', (conn) => {
       const entry = {
         conn,
         id: conn.id,
         info: { userAgent: conn.req?.headers?.['user-agent'] || '' },
         connectedAt: Date.now(),
+        lastSeenAt: Date.now(),
       };
       this.browsers.set(conn.id, entry);
       if (!this.activeBrowserId) this.activeBrowserId = conn.id;
 
+      conn.on('pong', () => {
+        entry.lastSeenAt = Date.now();
+      });
+
       conn.on('message', (raw) => {
+        entry.lastSeenAt = Date.now();
         let msg;
         try {
           msg = JSON.parse(raw);
         } catch {
+          return;
+        }
+        if (msg.type === 'heartbeat' || msg.type === 'ping') {
+          conn.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
           return;
         }
         if (msg.type === 'hello') {
@@ -133,7 +159,7 @@ export class BridgeHub {
     return out;
   }
 
-  async _proxyToHttpDaemon(tool, params) {
+  async _proxyToHttpDaemon(tool, params, timeoutMs = 65000) {
     const body = JSON.stringify({ tool, params });
     return new Promise((resolve, reject) => {
       const req = http.request({
@@ -145,7 +171,7 @@ export class BridgeHub {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(body),
         },
-        timeout: 65000,
+        timeout: timeoutMs,
       }, (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
@@ -170,17 +196,31 @@ export class BridgeHub {
   }
 
   async callBrowserTool(tool, params = {}, timeoutMs = 45000) {
+    if (tool === 'browser_batch') {
+      const steps = params.actions || params.steps || params.calls || [];
+      const count = Array.isArray(steps) ? steps.length : 1;
+      timeoutMs = Math.min(120000, Math.max(timeoutMs, count * 12000 + 15000));
+    }
+
     if (this.proxyMode) {
       try {
-        return await this._proxyToHttpDaemon(tool, params);
+        return await this._proxyToHttpDaemon(tool, params, timeoutMs + 20000);
       } catch (err) {
-        // Self-healing: if the previous daemon/MCP exited (ECONNREFUSED), take over hosting wsPort!
+        // Self-healing: if the previous daemon/MCP exited (ECONNREFUSED), take over hosting wsPort + httpPort!
         if (err && (err.code === 'ECONNREFUSED' || /ECONNREFUSED/i.test(err.message || ''))) {
           try {
             await this.wsServer.listen(this.wsPort, '127.0.0.1');
             this.hostingWs = true;
             this.proxyMode = false;
             this._wireWsServer();
+            if (typeof this.onTakeover === 'function') {
+              await Promise.resolve(this.onTakeover()).catch(() => {});
+            }
+            // Wait briefly (up to 2.5s) for browser extension auto-reconnect after takeover
+            const deadline = Date.now() + 2500;
+            while (this.browsers.size === 0 && Date.now() < deadline) {
+              await new Promise((r) => setTimeout(r, 150));
+            }
           } catch {}
         }
         if (this.proxyMode) throw err;
@@ -220,21 +260,26 @@ export class BridgeHub {
       }, timeoutMs);
 
       this.pendingBrowserCalls.set(id, { resolve, reject, timer, browserId: entry.id });
-      entry.conn.send(JSON.stringify({ type: 'tool_call', id, tool, params }));
+      const sent = entry.conn.send(JSON.stringify({ type: 'tool_call', id, tool, params }));
+      if (!sent) {
+        clearTimeout(timer);
+        this.pendingBrowserCalls.delete(id);
+        reject(new Error(`Browser extension '${entry.id}' connection closed before sending '${tool}'`));
+      }
     });
   }
 
   async executeTool(tool, params = {}) {
     if (DESKTOP_TOOL_NAMES.has(tool)) {
       if (tool === 'computer_batch') {
-        return this.desktop.runBatch(params.steps, {
+        return this.desktop.runBatch(params.actions || params.steps, {
           stopOnError: params.stopOnError !== false,
           defaultDelayMs: params.delayMs ?? 30,
           appScoped: false,
         });
       }
       if (tool === 'app_batch') {
-        return this.desktop.runBatch(params.steps, {
+        return this.desktop.runBatch(params.actions || params.steps, {
           stopOnError: params.stopOnError !== false,
           defaultDelayMs: params.delayMs ?? 30,
           appScoped: true,
@@ -252,6 +297,10 @@ export class BridgeHub {
   }
 
   async stop() {
+    if (this._keepaliveTimer) {
+      clearInterval(this._keepaliveTimer);
+      this._keepaliveTimer = null;
+    }
     this.wsServer.close();
     await this.desktop.stop();
   }

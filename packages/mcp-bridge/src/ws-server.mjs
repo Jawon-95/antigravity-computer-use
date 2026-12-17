@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const MAX_WS_PAYLOAD_BYTES = 64 * 1024 * 1024; // 64MB safety cap
 
 class WsConnection extends EventEmitter {
   constructor(socket, id, req) {
@@ -10,10 +11,13 @@ class WsConnection extends EventEmitter {
     this.socket = socket;
     this.id = id;
     this.req = req;
-    this.buffer = Buffer.alloc(0);
+    this.chunks = [];
+    this.bufferedBytes = 0;
     this.fragments = [];
+    this.fragmentBytes = 0;
     this.fragmentOpcode = 0;
     this.closed = false;
+    this.lastActivityAt = Date.now();
 
     socket.on('data', (chunk) => this._onData(chunk));
     socket.on('close', () => this._emitClose());
@@ -23,18 +27,28 @@ class WsConnection extends EventEmitter {
   _emitClose() {
     if (this.closed) return;
     this.closed = true;
+    this.chunks = [];
+    this.bufferedBytes = 0;
+    this.fragments = [];
+    this.fragmentBytes = 0;
     this.emit('close');
   }
 
   send(text) {
-    if (this.closed || this.socket.destroyed) return;
+    if (this.closed || this.socket.destroyed || !this.socket.writable) {
+      this._emitClose();
+      return false;
+    }
     const payload = Buffer.from(String(text), 'utf8');
-    this._sendFrame(0x01, payload);
+    return this._sendFrame(0x01, payload);
   }
 
   ping() {
-    if (this.closed || this.socket.destroyed) return;
-    this._sendFrame(0x09, Buffer.alloc(0));
+    if (this.closed || this.socket.destroyed || !this.socket.writable) {
+      this._emitClose();
+      return false;
+    }
+    return this._sendFrame(0x09, Buffer.alloc(0));
   }
 
   close() {
@@ -42,7 +56,7 @@ class WsConnection extends EventEmitter {
     try {
       this._sendFrame(0x08, Buffer.alloc(0));
     } catch {}
-    this.socket.end();
+    try { this.socket.end(); } catch {}
     this._emitClose();
   }
 
@@ -64,36 +78,71 @@ class WsConnection extends EventEmitter {
       header[1] = 127;
       header.writeBigUInt64BE(BigInt(len), 2);
     }
-    this.socket.write(Buffer.concat([header, payload]));
+    try {
+      this.socket.write(Buffer.concat([header, payload]));
+      return true;
+    } catch {
+      this._emitClose();
+      return false;
+    }
+  }
+
+  _flattenBuffer() {
+    if (this.chunks.length === 0) return Buffer.alloc(0);
+    if (this.chunks.length === 1) return this.chunks[0];
+    const merged = Buffer.concat(this.chunks, this.bufferedBytes);
+    this.chunks = [merged];
+    return merged;
   }
 
   _onData(chunk) {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    while (this.buffer.length >= 2) {
-      const b0 = this.buffer[0];
-      const b1 = this.buffer[1];
+    if (this.closed || !chunk?.length) return;
+    this.lastActivityAt = Date.now();
+    this.chunks.push(chunk);
+    this.bufferedBytes += chunk.length;
+    if (this.bufferedBytes > MAX_WS_PAYLOAD_BYTES + 1024) {
+      this.close();
+      return;
+    }
+
+    let buf = this._flattenBuffer();
+    let cursor = 0;
+    while (buf.length - cursor >= 2) {
+      const b0 = buf[cursor];
+      const b1 = buf[cursor + 1];
       const fin = (b0 & 0x80) !== 0;
       const opcode = b0 & 0x0f;
       const masked = (b1 & 0x80) !== 0;
       let payloadLen = b1 & 0x7f;
-      let offset = 2;
+      let headerLen = 2;
 
       if (payloadLen === 126) {
-        if (this.buffer.length < 4) return;
-        payloadLen = this.buffer.readUInt16BE(2);
-        offset = 4;
+        if (buf.length - cursor < 4) break;
+        payloadLen = buf.readUInt16BE(cursor + 2);
+        headerLen = 4;
       } else if (payloadLen === 127) {
-        if (this.buffer.length < 10) return;
-        payloadLen = Number(this.buffer.readBigUInt64BE(2));
-        offset = 10;
+        if (buf.length - cursor < 10) break;
+        const bigLen = buf.readBigUInt64BE(cursor + 2);
+        if (bigLen > BigInt(MAX_WS_PAYLOAD_BYTES)) {
+          this.close();
+          return;
+        }
+        payloadLen = Number(bigLen);
+        headerLen = 10;
+      }
+
+      if (payloadLen > MAX_WS_PAYLOAD_BYTES) {
+        this.close();
+        return;
       }
 
       const maskLen = masked ? 4 : 0;
-      if (this.buffer.length < offset + maskLen + payloadLen) return;
+      const frameLen = headerLen + maskLen + payloadLen;
+      if (buf.length - cursor < frameLen) break;
 
-      let payload = this.buffer.subarray(offset + maskLen, offset + maskLen + payloadLen);
+      let payload = buf.subarray(cursor + headerLen + maskLen, cursor + frameLen);
       if (masked) {
-        const mask = this.buffer.subarray(offset, offset + 4);
+        const mask = buf.subarray(cursor + headerLen, cursor + headerLen + 4);
         const unmasked = Buffer.allocUnsafe(payloadLen);
         for (let i = 0; i < payloadLen; i++) {
           unmasked[i] = payload[i] ^ mask[i & 3];
@@ -103,7 +152,7 @@ class WsConnection extends EventEmitter {
         payload = Buffer.from(payload);
       }
 
-      this.buffer = this.buffer.subarray(offset + maskLen + payloadLen);
+      cursor += frameLen;
 
       if (opcode === 0x08) {
         this.close();
@@ -114,24 +163,43 @@ class WsConnection extends EventEmitter {
         continue;
       }
       if (opcode === 0x0a) {
+        this.emit('pong');
         continue;
       }
 
       if (opcode !== 0x00) {
         this.fragmentOpcode = opcode;
         this.fragments = [payload];
+        this.fragmentBytes = payload.length;
       } else {
         this.fragments.push(payload);
+        this.fragmentBytes += payload.length;
+        if (this.fragmentBytes > MAX_WS_PAYLOAD_BYTES) {
+          this.close();
+          return;
+        }
       }
 
       if (fin) {
-        const full = Buffer.concat(this.fragments);
+        const full = this.fragments.length === 1 ? this.fragments[0] : Buffer.concat(this.fragments, this.fragmentBytes);
         const op = this.fragmentOpcode;
         this.fragments = [];
+        this.fragmentBytes = 0;
         this.fragmentOpcode = 0;
         if (op === 0x01) {
           this.emit('message', full.toString('utf8'));
         }
+      }
+    }
+
+    if (cursor > 0) {
+      const rest = buf.subarray(cursor);
+      if (rest.length > 0) {
+        this.chunks = [Buffer.from(rest)];
+        this.bufferedBytes = rest.length;
+      } else {
+        this.chunks = [];
+        this.bufferedBytes = 0;
       }
     }
   }
